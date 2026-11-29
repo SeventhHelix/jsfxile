@@ -1,7 +1,7 @@
 import { unzip, zipSync } from "https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js";
-import * as core from "./core.js?v=8";
-import * as db from "./db.js?v=8";
-import * as audio from "./audio.js?v=8";
+import * as core from "./core.js?v=9";
+import * as db from "./db.js?v=9";
+import * as audio from "./audio.js?v=9";
 
 const $ = (id) => document.getElementById(id);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -171,11 +171,15 @@ async function slotBuffer(preset, slot) {
   const blob = await db.getSound(ref.pack, ref.path);
   if (!blob) throw new Error(`missing sound: ${core.baseName(ref.path)}`);
   const raw = await audio.decode(blob, core.refKey(ref));
-  const trim = preset.trims[slot];
-  const start = trim ? Math.min(trim.start, raw.duration) : 0;
-  const end = trim && trim.end !== null ? Math.min(trim.end, raw.duration) : raw.duration;
-  const gain = core.slotGain(preset, audio.measure(raw, start, end));
-  return audio.render(raw, { start, end, gain });
+  const edit = core.getEdit(preset, slot);
+  const start = Math.min(edit.start, raw.duration);
+  const end = edit.end !== null ? Math.min(edit.end, raw.duration) : raw.duration;
+  // Trim, then filter, then level: loudness matching measures the filtered sound,
+  // and the slot's own gain sits on top of that.
+  const cut = audio.render(raw, { start, end, gain: 1 });
+  const filtered = await audio.applyFilters(cut, edit.lowCut || 0, edit.highCut || 0);
+  const gain = core.slotGain(preset, audio.measure(filtered, 0, filtered.duration)) * core.dbToGain(edit.gain);
+  return audio.render(filtered, { gain });
 }
 
 async function playSlot(slot, restart = false) {
@@ -430,7 +434,7 @@ function slotRow({ field, slot, i, ref, missing }, dropped) {
           "div",
           { style: "min-width:0" },
           el("span", { class: "file" }, soundTitle(ref.path) + (missing ? " (missing)" : "")),
-          el("span", { class: "from" }, ref.pack, trim ? el("span", { class: "trimmed" }, ` · trimmed ${fmtTrim(trim)}`) : null)
+          el("span", { class: "from" }, ref.pack, trim ? el("span", { class: "trimmed" }, ` · ${fmtEdit(trim)}`) : null)
         )
       )
     : el("div", { class: "sound" }, el("span", { class: "silent" }, "Empty"));
@@ -452,8 +456,8 @@ function slotRow({ field, slot, i, ref, missing }, dropped) {
     acts.append(
       el("button", {
         class: `btn${ui.trimOpen === slot ? " on" : ""}`,
-        title: "Trim",
-        "aria-label": `Trim ${slotLabel(slot)}`,
+        title: "Edit: trim, filters, gain",
+        "aria-label": `Edit ${slotLabel(slot)}`,
         "aria-expanded": ui.trimOpen === slot ? "true" : "false",
         onclick: (e) => {
           e.stopPropagation();
@@ -508,9 +512,19 @@ function slotRow({ field, slot, i, ref, missing }, dropped) {
 }
 
 const fmtSec = (s) => `${s.toFixed(2)}s`;
-const fmtTrim = (t) => `${fmtSec(t.start)}–${t.end === null ? "end" : fmtSec(t.end)}`;
+const fmtHz = (hz) => (hz >= 1000 ? `${(hz / 1000).toFixed(1)} kHz` : `${hz} Hz`);
+const fmtDb = (db) => `${db > 0 ? "+" : ""}${db.toFixed(1)} dB`;
+function fmtEdit(t) {
+  const parts = [];
+  if (t.start > 0 || t.end !== null) parts.push(`${fmtSec(t.start)}–${t.end === null ? "end" : fmtSec(t.end)}`);
+  if (t.lowCut) parts.push(`low cut ${fmtHz(t.lowCut)}`);
+  if (t.highCut) parts.push(`high cut ${fmtHz(t.highCut)}`);
+  if (t.gain) parts.push(fmtDb(t.gain));
+  return parts.join(" · ");
+}
 
-// Inline trim editor: waveform with two handles. Changes save as you drag and preview on release.
+// Inline editor: waveform with trim handles, then low cut / high cut / gain sliders.
+// Changes save as you drag and the result plays on release. Double-click a slider to reset it.
 function trimmer(slot) {
   const preset = currentPreset();
   const ref = preset.slots[slot];
@@ -519,11 +533,23 @@ function trimmer(slot) {
   const startIn = el("input", { type: "range", min: "0", step: "0.01", "aria-label": "Trim start (seconds)" });
   const endIn = el("input", { type: "range", min: "0", step: "0.01", "aria-label": "Trim end (seconds)" });
   const readout = el("span", { class: "readout" });
-  const reset = el("button", { class: "btn quiet" }, "Reset");
+  const reset = el("button", { class: "btn quiet" }, "Reset all");
   const done = el("button", { class: "btn quiet" }, "Done");
+
+  const knob = (label, attrs) => {
+    const input = el("input", { type: "range", ...attrs, "aria-label": label });
+    const out = el("span", { class: "readout" });
+    return { input, out, row: el("label", { class: "fxrow" }, el("span", { class: "fxname" }, label), input, out) };
+  };
+  const low = knob("Low cut", { min: "0", max: "100", step: "1" });
+  const high = knob("High cut", { min: "0", max: "100", step: "1" });
+  const gain = knob("Gain", { min: String(core.GAIN_RANGE[0]), max: String(core.GAIN_RANGE[1]), step: "0.5" });
+
   box.append(
     el("div", { class: "wavebox" }, canvas, startIn, endIn),
-    el("div", { class: "trimbar" }, readout, el("span", { class: "grow" }), reset, done)
+    el("div", { class: "trimbar" }, readout),
+    el("div", { class: "fx" }, low.row, high.row, gain.row),
+    el("div", { class: "trimbar" }, el("span", { class: "grow" }), reset, done)
   );
 
   (async () => {
@@ -534,9 +560,12 @@ function trimmer(slot) {
     const bars = audio.peaks(raw, 120);
     const max = Math.max(...bars, 0.0001);
     for (const input of [startIn, endIn]) input.max = dur.toFixed(2);
-    const t = preset.trims[slot];
-    startIn.value = t ? t.start : 0;
-    endIn.value = t && t.end !== null ? t.end : dur;
+    const t = core.getEdit(preset, slot);
+    startIn.value = t.start;
+    endIn.value = t.end !== null ? t.end : dur;
+    low.input.value = core.sliderFromLowCut(t.lowCut || 0);
+    high.input.value = core.sliderFromHighCut(t.highCut || 0);
+    gain.input.value = t.gain || 0;
 
     const draw = () => {
       const w = (canvas.width = canvas.clientWidth * devicePixelRatio);
@@ -561,7 +590,7 @@ function trimmer(slot) {
     let gesture = true; // the initial sync below isn't a user change
     const update = () => {
       if (!gesture) {
-        checkpoint(`trim ${slotLabel(slot)}`);
+        checkpoint(`edit ${slotLabel(slot)}`);
         gesture = true;
       }
       let s = Number(startIn.value);
@@ -572,8 +601,17 @@ function trimmer(slot) {
         startIn.value = s;
         endIn.value = e;
       }
+      const lowCut = core.lowCutFromSlider(Number(low.input.value));
+      const highCut = core.highCutFromSlider(Number(high.input.value));
+      const db = Number(gain.input.value);
       readout.textContent = `${fmtSec(s)} – ${fmtSec(e)}  ·  ${fmtSec(e - s)}`;
-      core.setTrim(preset, slot, s, e >= dur - 0.005 ? null : e);
+      low.out.textContent = lowCut ? fmtHz(lowCut) : "Off";
+      high.out.textContent = highCut ? fmtHz(highCut) : "Off";
+      gain.out.textContent = fmtDb(db);
+      low.row.classList.toggle("active", !!lowCut);
+      high.row.classList.toggle("active", !!highCut);
+      gain.row.classList.toggle("active", db !== 0);
+      core.setEdit(preset, slot, { start: s, end: e >= dur - 0.005 ? null : e, lowCut, highCut, gain: db });
       draw();
     };
     const commit = () => {
@@ -581,13 +619,24 @@ function trimmer(slot) {
       saveState();
       playSlot(slot, true);
     };
-    for (const input of [startIn, endIn]) {
+    for (const input of [startIn, endIn, low.input, high.input, gain.input]) {
       input.addEventListener("input", update);
       input.addEventListener("change", commit);
+    }
+    // Double-click a filter or gain slider to switch it back off.
+    for (const [k, off] of [[low, 0], [high, 100], [gain, 0]]) {
+      k.input.addEventListener("dblclick", () => {
+        k.input.value = off;
+        update();
+        commit();
+      });
     }
     reset.addEventListener("click", () => {
       startIn.value = 0;
       endIn.value = dur;
+      low.input.value = 0;
+      high.input.value = 100;
+      gain.input.value = 0;
       update();
       gesture = false;
       saveState();

@@ -154,6 +154,31 @@ export function render(buffer, { start = 0, end = buffer.duration, gain = 1 }) {
   return out;
 }
 
+// Low cut (high-pass) and high cut (low-pass), each two stacked biquads (24 dB/octave)
+// so a cut is clearly audible. 0 = off.
+export async function applyFilters(buffer, lowCut, highCut) {
+  if (!lowCut && !highCut) return buffer;
+  const off = new OfflineAudioContext(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
+  const src = off.createBufferSource();
+  src.buffer = buffer;
+  let node = src;
+  const chain = (type, freq) => {
+    for (let i = 0; i < 2; i++) {
+      const f = off.createBiquadFilter();
+      f.type = type;
+      f.frequency.value = Math.min(freq, buffer.sampleRate / 2 - 1);
+      f.Q.value = 0.707;
+      node.connect(f);
+      node = f;
+    }
+  };
+  if (lowCut) chain("highpass", lowCut);
+  if (highCut) chain("lowpass", highCut);
+  node.connect(off.destination);
+  src.start();
+  return off.startRendering();
+}
+
 function toInt16(floats) {
   const out = new Int16Array(floats.length);
   for (let i = 0; i < floats.length; i++) {

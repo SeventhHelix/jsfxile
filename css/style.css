@@ -310,6 +310,14 @@ input::placeholder { color: var(--muted); opacity: .8; }
 .wavebox input[type="range"]:focus-visible { outline: none; }
 .wavebox input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--brass-hi); }
 .trimbar { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+.fx { display: grid; gap: 4px; margin-top: 10px; }
+.fxrow { display: grid; grid-template-columns: 72px minmax(0, 1fr) 76px; align-items: center; gap: 10px; color: var(--muted); }
+.fxrow input[type="range"] { width: 100%; accent-color: var(--tier); opacity: .55; }
+.fxrow.active { color: var(--text); }
+.fxrow.active input[type="range"] { opacity: 1; }
+.fxrow .readout { font-size: 18px; text-align: right; }
+.slot.t6 .fxrow { color: color-mix(in srgb, var(--t6-text) 75%, transparent); }
+.slot.t6 .fxrow.active { color: var(--t6-text); }
 .trimbar .readout { font-size: 18px; color: var(--text); }
 .trimbar .grow { flex: 1; }
 .slot.t6 .trimbar .readout { color: var(--t6-text); }

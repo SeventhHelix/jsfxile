@@ -191,14 +191,55 @@ function sanitizeRef(ref) {
   return { pack: ref.pack, path: ref.path };
 }
 
+// A slot's edit: trim range plus optional gain (dB), low cut and high cut (Hz, 0 = off).
+// Stored under preset.trims for compatibility with older saves.
+export const GAIN_RANGE = [-24, 24];
+export const LOW_CUT_RANGE = [20, 2000];
+export const HIGH_CUT_RANGE = [500, 20000];
+
 function sanitizeTrim(t) {
   if (!t || typeof t !== "object") return null;
-  const start = Number(t.start);
-  const end = t.end === null || t.end === undefined ? null : Number(t.end);
-  if (!Number.isFinite(start) || start < 0) return null;
-  if (end !== null && (!Number.isFinite(end) || end <= start)) return null;
-  if (start === 0 && end === null) return null;
-  return { start, end };
+  let start = Number(t.start ?? 0);
+  let end = t.end === null || t.end === undefined ? null : Number(t.end);
+  if (!Number.isFinite(start) || start < 0) start = 0;
+  if (end !== null && (!Number.isFinite(end) || end <= start)) {
+    start = 0;
+    end = null;
+  }
+  const gain = Math.max(GAIN_RANGE[0], Math.min(GAIN_RANGE[1], Number(t.gain) || 0));
+  const hz = (v, [lo, hi]) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? Math.round(Math.max(lo, Math.min(hi, n))) : 0;
+  };
+  const lowCut = hz(t.lowCut, LOW_CUT_RANGE);
+  const highCut = hz(t.highCut, HIGH_CUT_RANGE);
+  if (start === 0 && end === null && !gain && !lowCut && !highCut) return null;
+  const out = { start, end };
+  if (gain) out.gain = Math.round(gain * 10) / 10;
+  if (lowCut) out.lowCut = lowCut;
+  if (highCut) out.highCut = highCut;
+  return out;
+}
+
+export const dbToGain = (db) => Math.pow(10, (db || 0) / 20);
+
+// Slider position (0..100) <-> cutoff in Hz, on a log scale. Low cut: 0 = off.
+// High cut: 100 = off.
+export function lowCutFromSlider(v) {
+  return v <= 0 ? 0 : Math.round(LOW_CUT_RANGE[0] * Math.pow(LOW_CUT_RANGE[1] / LOW_CUT_RANGE[0], v / 100));
+}
+export function sliderFromLowCut(hz) {
+  return hz ? Math.round((100 * Math.log(hz / LOW_CUT_RANGE[0])) / Math.log(LOW_CUT_RANGE[1] / LOW_CUT_RANGE[0])) : 0;
+}
+export function highCutFromSlider(v) {
+  return v >= 100 ? 0 : Math.round(HIGH_CUT_RANGE[0] * Math.pow(HIGH_CUT_RANGE[1] / HIGH_CUT_RANGE[0], v / 100));
+}
+export function sliderFromHighCut(hz) {
+  return hz ? Math.round((100 * Math.log(hz / HIGH_CUT_RANGE[0])) / Math.log(HIGH_CUT_RANGE[1] / HIGH_CUT_RANGE[0])) : 100;
+}
+
+export function getEdit(preset, key) {
+  return preset.trims[key] || { start: 0, end: null };
 }
 
 export function emptyPreset() {
@@ -270,12 +311,16 @@ export function clearSlot(preset, key) {
   delete preset.trims[key];
 }
 
-// end === null means "to the end of the sound".
-export function setTrim(preset, key, start, end) {
+// Merges a change into a slot's edit. end === null means "to the end of the sound".
+export function setEdit(preset, key, patch) {
   needKey(key);
-  const t = sanitizeTrim({ start, end });
+  const t = sanitizeTrim({ ...getEdit(preset, key), ...patch });
   if (t) preset.trims[key] = t;
   else delete preset.trims[key];
+}
+
+export function setTrim(preset, key, start, end) {
+  setEdit(preset, key, { start, end });
 }
 
 // Moves a field's sound to a new key in every preset (used when a field is renamed).

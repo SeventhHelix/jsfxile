@@ -26,7 +26,7 @@ The slots map to these files, which your loot filter plays with `CustomAlertSoun
 | Very valuable | `6veryvaluable.mp3` |
 | Chancing bases | `7chancing.mp3` |
 
-Each slot can be **trimmed** (✂ opens a waveform with start/end handles). **Even out loudness** (on by default) brings every alert to the same loudness without clipping, and **Volume** sets the overall level of the exported files. The ▶ on a slot plays exactly what will be exported.
+Each slot can be **edited** (✂): trim with start/end handles on the waveform, plus **Low cut**, **High cut** (to soften harsh highs) and **Gain**. The result plays when you let go of a slider; double-click a slider to turn it off. **Even out loudness** (on by default) brings every alert to the same loudness without clipping, and **Volume** sets the overall level of the exported files. The ▶ on a slot plays exactly what will be exported.
 
 Sounds are converted to MP3 in the browser. Saving to a folder also removes the file for any empty slot.
 

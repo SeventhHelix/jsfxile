@@ -245,6 +245,39 @@ test("simulateDrops follows weights and skips empty or zero-weight fields", () =
   }
 });
 
+test("slot edits: gain and filters merge with trim and clamp", () => {
+  const p = core.emptyPreset();
+  core.assignSlot(p, "2currency", { pack: "X", path: "a.wav" });
+  core.setTrim(p, "2currency", 0.1, 0.9);
+  core.setEdit(p, "2currency", { gain: 3.04, highCut: 4000 });
+  assert.deepEqual(p.trims["2currency"], { start: 0.1, end: 0.9, gain: 3, highCut: 4000 });
+  core.setTrim(p, "2currency", 0, null);
+  assert.deepEqual(p.trims["2currency"], { start: 0, end: null, gain: 3, highCut: 4000 });
+  core.setEdit(p, "2currency", { gain: 99, lowCut: 5, highCut: 0 });
+  assert.deepEqual(p.trims["2currency"], { start: 0, end: null, gain: 24, lowCut: 20 });
+  core.setEdit(p, "2currency", { gain: 0, lowCut: 0 });
+  assert.equal(p.trims["2currency"], undefined);
+  // any edit means the file must be rendered, not copied
+  p.normalize = false;
+  p.slots["2currency"] = { pack: "X", path: "a.mp3" };
+  assert.equal(core.planSave(p, F)[1].kind, "copy");
+  core.setEdit(p, "2currency", { lowCut: 200 });
+  assert.equal(core.planSave(p, F)[1].kind, "render");
+});
+
+test("filter sliders map to Hz on a log scale and back", () => {
+  assert.equal(core.lowCutFromSlider(0), 0);
+  assert.equal(core.lowCutFromSlider(100), 2000);
+  assert.equal(core.lowCutFromSlider(50), 200);
+  assert.equal(core.sliderFromLowCut(200), 50);
+  assert.equal(core.highCutFromSlider(100), 0);
+  assert.equal(core.highCutFromSlider(0), 500);
+  assert.equal(core.sliderFromHighCut(0), 100);
+  assert.equal(core.sliderFromHighCut(core.highCutFromSlider(40)), 40);
+  assert.ok(Math.abs(core.dbToGain(6) - 1.995) < 0.01);
+  assert.equal(core.dbToGain(0), 1);
+});
+
 test("spritersSearchUrl", () => {
   assert.equal(core.spritersSearchUrl("  metal gear  solid "), "https://sounds.spriters-resource.com/browse/games/?name=metal+gear+solid");
 });
