@@ -1,0 +1,194 @@
+// Pure logic shared by the UI and the tests. No DOM, no IndexedDB.
+
+export const SLOTS = [
+  "1maybevaluable",
+  "2currency",
+  "3uniques",
+  "4maps",
+  "5highmaps",
+  "6veryvaluable",
+  "7chancing",
+];
+
+export const SLOT_HINTS = {
+  "1maybevaluable": "Maybe valuable",
+  "2currency": "Currency",
+  "3uniques": "Uniques",
+  "4maps": "Maps",
+  "5highmaps": "High tier maps",
+  "6veryvaluable": "Very valuable",
+  "7chancing": "Chancing bases",
+};
+
+export const AUDIO_EXTENSIONS = [".wav", ".mp3", ".ogg", ".flac", ".m4a"];
+export const PRESETS_STORAGE_KEY = "jsfxile.presets.v1";
+export const PRESET_FILE_FORMAT = "jsfxile-presets";
+
+export function extOf(path) {
+  const base = path.split("/").pop();
+  const dot = base.lastIndexOf(".");
+  return dot > 0 ? base.slice(dot).toLowerCase() : "";
+}
+
+export function baseName(path) {
+  return path.split("/").pop();
+}
+
+export function isAudioFile(path) {
+  return AUDIO_EXTENSIONS.includes(extOf(path));
+}
+
+function isJunkPath(path) {
+  return path.split("/").some((part) => part === "__MACOSX" || part.startsWith("."));
+}
+
+// Takes raw archive/folder paths and returns the usable audio paths plus the
+// shared top folder (if every audio file sits under one), which makes a good pack name.
+export function normalizeEntries(paths) {
+  const audio = paths
+    .map((p) => p.replace(/\\/g, "/").replace(/^\/+/, ""))
+    .filter((p) => p && !p.endsWith("/") && !isJunkPath(p) && isAudioFile(p));
+
+  // Strip every leading folder level that all files share.
+  let depth = 0;
+  const split = audio.map((p) => p.split("/"));
+  while (
+    split.length > 0 &&
+    split.every((parts) => parts.length > depth + 1 && parts[depth] === split[0][depth])
+  ) {
+    depth += 1;
+  }
+  const topFolder = depth > 0 ? split[0][0] : null;
+
+  const entries = audio.map((original, i) => ({
+    original,
+    path: split[i].slice(depth).join("/"),
+  }));
+  entries.sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
+  return { entries, topFolder };
+}
+
+export function packNameFrom(fileName, topFolder) {
+  if (topFolder) return topFolder.trim();
+  return fileName.replace(/\.zip$/i, "").trim() || "Sound pack";
+}
+
+export function uniqueName(name, existing) {
+  const taken = new Set(existing);
+  if (!taken.has(name)) return name;
+  let n = 2;
+  while (taken.has(`${name} (${n})`)) n += 1;
+  return `${name} (${n})`;
+}
+
+export function emptySlots() {
+  return Object.fromEntries(SLOTS.map((s) => [s, null]));
+}
+
+export function validatePresetName(name, existingNames) {
+  const trimmed = (name || "").trim();
+  if (!trimmed) return { ok: false, error: "Preset name can't be empty." };
+  if (trimmed.length > 60) return { ok: false, error: "Preset name is too long (60 characters max)." };
+  if (existingNames.includes(trimmed)) return { ok: false, error: `A preset named "${trimmed}" already exists.` };
+  return { ok: true, name: trimmed };
+}
+
+function sanitizeRef(ref) {
+  if (!ref || typeof ref !== "object") return null;
+  if (typeof ref.pack !== "string" || typeof ref.path !== "string") return null;
+  return { pack: ref.pack, path: ref.path };
+}
+
+function sanitizeSlots(slots) {
+  const out = emptySlots();
+  if (slots && typeof slots === "object") {
+    for (const s of SLOTS) out[s] = sanitizeRef(slots[s]);
+  }
+  return out;
+}
+
+export function emptyState() {
+  return { presets: {}, current: null };
+}
+
+// Parses whatever is in localStorage into a safe state object.
+export function parseState(raw) {
+  let data;
+  try {
+    data = typeof raw === "string" ? JSON.parse(raw) : raw;
+  } catch {
+    return emptyState();
+  }
+  if (!data || typeof data !== "object" || !data.presets || typeof data.presets !== "object") {
+    return emptyState();
+  }
+  const presets = {};
+  for (const [name, p] of Object.entries(data.presets)) {
+    if (typeof name === "string" && name.trim()) presets[name] = { slots: sanitizeSlots(p && p.slots) };
+  }
+  const current = typeof data.current === "string" && presets[data.current] ? data.current : null;
+  return { presets, current };
+}
+
+export function assignSlot(preset, slot, ref) {
+  if (!SLOTS.includes(slot)) throw new Error(`Unknown slot: ${slot}`);
+  preset.slots[slot] = sanitizeRef(ref);
+}
+
+export function clearSlot(preset, slot) {
+  if (!SLOTS.includes(slot)) throw new Error(`Unknown slot: ${slot}`);
+  preset.slots[slot] = null;
+}
+
+export function filledCount(preset) {
+  return SLOTS.filter((s) => preset && preset.slots[s]).length;
+}
+
+export function refKey(ref) {
+  return `${ref.pack}\u0000${ref.path}`;
+}
+
+// Mirrors the desktop app's save plan: copy mp3s, convert everything else,
+// delete the output file for any empty slot.
+export function planSave(preset) {
+  return SLOTS.map((slot) => {
+    const ref = preset.slots[slot];
+    const dest = `${slot}.mp3`;
+    if (!ref) return { slot, kind: "delete", dest };
+    return { slot, kind: extOf(ref.path) === ".mp3" ? "copy" : "convert", source: ref, dest };
+  });
+}
+
+export function exportPresetsJson(presets) {
+  return JSON.stringify({ format: PRESET_FILE_FORMAT, version: 1, presets }, null, 2);
+}
+
+// Returns {presets, error}. Accepts the export format above.
+export function parseImportedPresets(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { presets: {}, error: "That file isn't valid JSON." };
+  }
+  if (!data || data.format !== PRESET_FILE_FORMAT || typeof data.presets !== "object") {
+    return { presets: {}, error: "That file isn't a jSFXile preset export." };
+  }
+  return { presets: parseState({ presets: data.presets }).presets, error: null };
+}
+
+export function spritersSearchUrl(query) {
+  const q = (query || "").trim().replace(/\s+/g, " ");
+  return `https://sounds.spriters-resource.com/browse/games/?name=${encodeURIComponent(q).replace(/%20/g, "+")}`;
+}
+
+export function formatBytes(n) {
+  if (!Number.isFinite(n) || n < 0) return "?";
+  const units = ["B", "KB", "MB", "GB"];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) {
+    n /= 1024;
+    i += 1;
+  }
+  return `${n.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+}
