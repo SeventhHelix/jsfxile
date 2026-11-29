@@ -9,9 +9,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Cinzel:wght@600;700&family=VT323&display=swap">
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=5">
   <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js" defer></script>
-  <script type="module" src="js/app.js"></script>
+  <script type="module" src="js/app.js?v=5"></script>
 </head>
 <body>
   <header class="masthead">
@@ -69,7 +69,32 @@
     <section class="loot" aria-labelledby="lootTitle">
       <header class="panelhead">
         <h2 id="lootTitle">Alerts</h2>
+        <div class="simbar">
+          <button class="btn" id="simLoot" title="Play a few random drops">Loot</button>
+          <button class="btn" id="simValuable" title="Play a big pile of random drops">Valuable loot</button>
+          <button class="btn quiet cog" id="settingsToggle" title="Fields and simulation settings" aria-label="Settings" aria-expanded="false">⚙</button>
+        </div>
       </header>
+
+      <section class="settings" id="settings" hidden aria-label="Settings">
+        <div class="setgroup">
+          <h3>Fields</h3>
+          <div class="fieldhead"><span>Name</span><span>File</span><span title="Simulation weight">Weight</span><span></span></div>
+          <ol class="fieldrows" id="fieldRows"></ol>
+          <div class="actions">
+            <button class="btn quiet" id="fieldAdd">Add field</button>
+            <button class="btn quiet" id="fieldFilter" title="Use the sounds your .filter file plays">Load .filter</button>
+            <button class="btn quiet" id="fieldReset">Reset to default</button>
+            <input type="file" id="filterInput" accept=".filter,.txt" hidden>
+          </div>
+        </div>
+        <div class="setgroup sim">
+          <h3>Simulation</h3>
+          <label>Loot <input type="number" min="1" max="50" data-sim="loot.min"> – <input type="number" min="1" max="50" data-sim="loot.max"> drops</label>
+          <label>Valuable loot <input type="number" min="1" max="50" data-sim="valuable.min"> – <input type="number" min="1" max="50" data-sim="valuable.max"> drops</label>
+          <label>Delay <input type="number" min="0" max="5000" step="10" data-sim="delay.min"> – <input type="number" min="0" max="5000" step="10" data-sim="delay.max"> ms</label>
+        </div>
+      </section>
       <div class="presetbar">
         <select id="presetSelect" class="wide" aria-label="Preset"></select>
         <div class="actions">
@@ -114,6 +139,14 @@
   </main>
 
   <p class="foot">Stored in this browser only.</p>
+
+  <dialog id="dlg">
+    <form method="dialog">
+      <p id="dlgMsg"></p>
+      <input id="dlgInput" type="text" autocomplete="off" aria-label="Value" hidden>
+      <div class="btnrow" id="dlgBtns"></div>
+    </form>
+  </dialog>
 
   <div class="dropveil" id="dropVeil" hidden><div>Drop to add</div></div>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toastMsg"></span></div>

@@ -32,6 +32,10 @@ Sounds are converted to MP3 in the browser. Saving to a folder also removes the 
 
 Design rules for the UI live in [docs/design-principles.md](docs/design-principles.md).
 
+**Fields.** The ⚙ next to Alerts opens settings. Fields default to the 7 files above, and you can rename, add or remove them, or **Load .filter** to use every `CustomAlertSound` your item filter plays (`.mp3` or `.wav`, subfolders allowed). Assigned sounds are kept when fields change.
+
+**Simulate drops.** **Loot** plays 2–4 random alerts and **Valuable loot** plays 5–8, picked by each field's weight (default 20/40/10/20/15/5/10) with a random delay between them. Counts, delay and weights are set in ⚙.
+
 **Sharing presets.** **Export** downloads the current preset as a zip: a folder named after the preset holding its slot mp3s and a `.jsfxile.json`. The desktop jSFXile app writes the same layout. **Export all** puts every preset in one zip.
 
 Import is flexible. Use **Import**, **Add zip** or **Add folder**, or drop files on the page. Any of these works:

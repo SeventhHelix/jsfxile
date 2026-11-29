@@ -407,6 +407,65 @@ body.armed .slot:hover .sound > :not(.target), .slot.dragover .sound > :not(.tar
 
 .foot { color: var(--muted); font-size: 14px; text-align: center; margin-top: 40px; }
 
+/* ---------- alerts header: simulation + settings ---------- */
+
+.simbar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.simbar .btn { height: 34px; }
+.btn.cog { width: 34px; padding: 0; font-size: 18px; }
+.btn.cog.on { color: var(--brass-hi); }
+
+.settings {
+  margin: 0 0 16px;
+  padding: 16px;
+  background: var(--panel);
+  border: 1px solid var(--line-hi);
+  display: grid;
+  gap: 18px;
+}
+.settings h3 { font-size: 16px; margin-bottom: 8px; }
+.fieldhead, .fieldrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 70px 32px;
+  gap: 6px;
+  align-items: center;
+}
+.fieldhead { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.fieldrows { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.fieldrow { --tier: var(--t1); box-shadow: inset 3px 0 0 var(--tier); padding-left: 8px; }
+.fieldrow.t2 { --tier: var(--t2); }
+.fieldrow.t3 { --tier: var(--t3); }
+.fieldrow.t4 { --tier: var(--t4); }
+.fieldrow.t5 { --tier: var(--t5); }
+.fieldrow.t6 { --tier: var(--t6); }
+.fieldrow.t7 { --tier: var(--t7); }
+.settings input[type="text"], .settings input[type="number"] {
+  font: 15px var(--body); color: var(--text);
+  background: var(--raised); border: 1px solid var(--line); border-radius: 2px;
+  height: 32px; padding: 0 8px; min-width: 0; width: 100%;
+}
+.settings input.mono { font-family: var(--digital); font-size: 17px; }
+.settings .actions { margin: 8px 0 0 -8px; }
+.sim label { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+.sim input[type="number"] { width: 72px !important; }
+.nofields { list-style: none; color: var(--muted); padding: 12px 0; }
+.key.blank { border-color: transparent !important; }
+
+dialog {
+  color: var(--text); background: var(--raised);
+  border: 1px solid var(--line-hi); border-radius: 2px;
+  padding: 20px; width: min(420px, calc(100vw - 32px));
+  box-shadow: 0 20px 50px -12px rgba(0, 0, 0, .7);
+}
+dialog::backdrop { background: rgba(0, 0, 0, .55); }
+dialog p { margin: 0 0 14px; white-space: pre-line; overflow-wrap: anywhere; }
+dialog input[type="text"] {
+  width: 100%; margin-bottom: 16px; height: 38px; padding: 0 10px;
+  font: 16px var(--body); color: var(--text); background: var(--panel);
+  border: 1px solid var(--line-hi); border-radius: 2px;
+}
+dialog .btnrow { justify-content: flex-end; }
+.btn.primary.dangerbtn { background: var(--rust); border-color: var(--rust); color: #fff; box-shadow: none; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

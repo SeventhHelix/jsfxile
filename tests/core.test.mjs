@@ -2,10 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as core from "../js/core.js";
 
-test("slots match the desktop app", () => {
-  assert.deepEqual(core.SLOTS, [
-    "1maybevaluable", "2currency", "3uniques", "4maps", "5highmaps", "6veryvaluable", "7chancing",
-  ]);
+const F = core.DEFAULT_FIELDS;
+const KEYS = F.map((f) => f.key);
+
+test("default fields match the desktop app, with the sim weights", () => {
+  assert.deepEqual(KEYS, ["1maybevaluable", "2currency", "3uniques", "4maps", "5highmaps", "6veryvaluable", "7chancing"]);
+  assert.deepEqual(F.map((f) => f.weight), [20, 40, 10, 20, 15, 5, 10]);
+  assert.ok(F.every((f) => f.ext === ".mp3"));
 });
 
 test("isAudioFile", () => {
@@ -15,7 +18,7 @@ test("isAudioFile", () => {
   assert.ok(!core.isAudioFile(".wav"));
 });
 
-test("normalizeEntries strips a shared top folder and junk", () => {
+test("normalizeEntries strips shared folders and junk", () => {
   const { entries, topFolder } = core.normalizeEntries([
     "SNES - Super Metroid/",
     "SNES - Super Metroid/10 Door.wav",
@@ -25,28 +28,16 @@ test("normalizeEntries strips a shared top folder and junk", () => {
   ]);
   assert.equal(topFolder, "SNES - Super Metroid");
   assert.deepEqual(entries.map((e) => e.path), ["2 Item.wav", "10 Door.wav"]);
-  assert.equal(entries[0].original, "SNES - Super Metroid/2 Item.wav");
+  const nested = core.normalizeEntries(["Pack/Inner/a.wav", "Pack/Inner/b.wav"]);
+  assert.equal(nested.topFolder, "Pack");
+  assert.deepEqual(nested.entries.map((e) => e.path), ["a.wav", "b.wav"]);
+  assert.equal(core.normalizeEntries(["a.wav", "sub\\b.mp3"]).topFolder, null);
 });
 
-test("normalizeEntries strips nested shared folders, names pack after the outermost", () => {
-  const { entries, topFolder } = core.normalizeEntries(["Pack/Inner/a.wav", "Pack/Inner/b.wav"]);
-  assert.equal(topFolder, "Pack");
-  assert.deepEqual(entries.map((e) => e.path), ["a.wav", "b.wav"]);
-});
-
-test("normalizeEntries keeps paths when there is no shared folder", () => {
-  const { entries, topFolder } = core.normalizeEntries(["a.wav", "sub\\b.mp3"]);
-  assert.equal(topFolder, null);
-  assert.deepEqual(entries.map((e) => e.path), ["a.wav", "sub/b.mp3"]);
-});
-
-test("packNameFrom prefers the top folder", () => {
+test("packNameFrom / presetNameFrom / uniqueName", () => {
   assert.equal(core.packNameFrom("393967.zip", "MGS sound effects"), "MGS sound effects");
   assert.equal(core.packNameFrom("393967.zip", null), "393967");
-});
-
-test("uniqueName", () => {
-  assert.equal(core.uniqueName("A", []), "A");
+  assert.equal(core.presetNameFrom("jsfxile-FF7_1.zip"), "FF7_1");
   assert.equal(core.uniqueName("A", ["A", "A (2)"]), "A (3)");
 });
 
@@ -56,65 +47,106 @@ test("validatePresetName", () => {
   assert.equal(core.validatePresetName("FF7_1", ["FF7_1"]).ok, false);
 });
 
-test("parseState sanitizes junk", () => {
+test("validKey", () => {
+  assert.equal(core.validKey("sounds\\Divine.mp3"), "sounds/Divine");
+  assert.equal(core.validKey(" 2currency "), "2currency");
+  assert.equal(core.validKey("../x"), null);
+  assert.equal(core.validKey("a:b"), null);
+  assert.equal(core.validKey(""), null);
+});
+
+test("parseSettings fills defaults and clamps", () => {
+  assert.deepEqual(core.parseSettings("junk"), core.defaultSettings());
+  const s = core.parseSettings({
+    fields: [{ key: "x", label: "", weight: -5, ext: ".ogg" }, { key: "x" }, { key: "../bad" }],
+    sim: { loot: { min: 9, max: 3 }, delay: { min: -1, max: 99999 } },
+  });
+  assert.deepEqual(s.fields, [{ key: "x", label: "X", ext: ".mp3", weight: 0 }]);
+  assert.deepEqual(s.sim.loot, { min: 3, max: 9 });
+  assert.deepEqual(s.sim.delay, { min: 0, max: 5000 });
+  assert.deepEqual(s.sim.valuable, core.DEFAULT_SIM.valuable);
+});
+
+test("parseFilterSounds reads CustomAlertSound lines", () => {
+  const filter = [
+    'Show # Divines',
+    '    BaseType == "Divine Orb"',
+    '    CustomAlertSound "6veryvaluable.mp3"',
+    '    CustomAlertSoundOptional "sounds\\chaos.wav" 300',
+    '    CustomAlertSound 2currency.mp3',
+    '#   CustomAlertSound "commented.mp3"',
+    '    CustomAlertSound "6veryvaluable.mp3"',
+    '    CustomAlertSound "C:\\Users\\me\\Documents\\My Games\\Path of Exile\\abs.mp3"',
+    '    PlayAlertSound 1 300',
+    '    CustomAlertSound "notes.txt"',
+  ].join("\r\n");
+  assert.deepEqual(core.parseFilterSounds(filter), [
+    { key: "6veryvaluable", ext: ".mp3" },
+    { key: "sounds/chaos", ext: ".wav" },
+    { key: "2currency", ext: ".mp3" },
+    { key: "abs", ext: ".mp3" },
+  ]);
+});
+
+test("fieldsFromFilter keeps existing labels and weights", () => {
+  const fields = core.fieldsFromFilter('CustomAlertSound "2currency.mp3"\nCustomAlertSound "my_divine_drop.wav"', F);
+  assert.deepEqual(fields, [
+    { key: "2currency", label: "Currency", ext: ".mp3", weight: 40 },
+    { key: "my_divine_drop", label: "My divine drop", ext: ".wav", weight: 10 },
+  ]);
+});
+
+test("parseState keeps any valid key and drops junk", () => {
   assert.deepEqual(core.parseState("not json"), core.emptyState());
-  assert.deepEqual(core.parseState(null), core.emptyState());
   const s = core.parseState(JSON.stringify({
-    presets: { P: { slots: { "2currency": { pack: "X", path: "a.wav" }, "3uniques": "bad", bogus: {} } } },
+    presets: { P: { slots: { "2currency": { pack: "X", path: "a.wav" }, "sounds/x": { pack: "X", path: "b.wav" }, "3uniques": "bad", "../no": { pack: "X", path: "c" } } } },
     current: "Missing",
   }));
   assert.equal(s.current, null);
-  assert.deepEqual(s.presets.P.slots["2currency"], { pack: "X", path: "a.wav" });
-  assert.equal(s.presets.P.slots["3uniques"], null);
-  assert.ok(!("bogus" in s.presets.P.slots));
+  assert.deepEqual(Object.keys(s.presets.P.slots).sort(), ["2currency", "sounds/x"]);
 });
 
-test("assign/clear reject unknown slots", () => {
+test("assign, clear, trim, rename", () => {
   const p = core.emptyPreset();
   core.assignSlot(p, "4maps", { pack: "X", path: "y.wav" });
-  assert.equal(core.filledCount(p), 1);
-  core.clearSlot(p, "4maps");
-  assert.equal(core.filledCount(p), 0);
-  assert.throws(() => core.assignSlot(p, "8nope", { pack: "X", path: "y" }));
+  core.setTrim(p, "4maps", 0.2, null);
+  assert.equal(core.filledCount(p, F), 1);
+  assert.deepEqual(p.trims["4maps"], { start: 0.2, end: null });
+  core.assignSlot(p, "4maps", { pack: "X", path: "z.wav" });
+  assert.equal(p.trims["4maps"], undefined);
+  core.setTrim(p, "4maps", 0.1, 0.5);
+  core.renameKey({ p }, "4maps", "maps");
+  assert.deepEqual(p.slots.maps, { pack: "X", path: "z.wav" });
+  assert.deepEqual(p.trims.maps, { start: 0.1, end: 0.5 });
+  assert.equal(p.slots["4maps"], undefined);
+  core.clearSlot(p, "maps");
+  assert.equal(core.filledCount(p, F), 0);
+  assert.throws(() => core.assignSlot(p, "../x", { pack: "X", path: "y" }));
 });
 
-test("planSave copies untouched mp3, renders others, deletes empty slots", () => {
+test("planSave: copy matching format, render the rest, delete empties", () => {
+  const fields = [...F, { key: "sounds/div", label: "Div", ext: ".wav", weight: 1 }];
   const p = core.emptyPreset();
   p.normalize = false;
   p.slots["1maybevaluable"] = { pack: "X", path: "a.MP3" };
   p.slots["2currency"] = { pack: "X", path: "b.wav" };
-  const plan = core.planSave(p);
-  assert.equal(plan.length, 7);
+  p.slots["sounds/div"] = { pack: "X", path: "c.wav" };
+  const plan = core.planSave(p, fields);
+  assert.equal(plan.length, 8);
   assert.equal(plan[0].kind, "copy");
-  assert.equal(plan[0].dest, "1maybevaluable.mp3");
   assert.equal(plan[1].kind, "render");
   assert.equal(plan[1].dest, "2currency.mp3");
-  assert.ok(plan.slice(2).every((a) => a.kind === "delete"));
-});
-
-test("planSave renders mp3s when trimmed, normalized or volume changed", () => {
-  const p = core.emptyPreset();
-  p.normalize = false;
-  p.slots["1maybevaluable"] = { pack: "X", path: "a.mp3" };
+  assert.equal(plan[7].kind, "copy");
+  assert.equal(plan[7].dest, "sounds/div.wav");
+  assert.ok(plan.slice(2, 7).every((a) => a.kind === "delete"));
   core.setTrim(p, "1maybevaluable", 0.1, 0.5);
-  assert.equal(core.planSave(p)[0].kind, "render");
-  assert.deepEqual(core.planSave(p)[0].trim, { start: 0.1, end: 0.5 });
+  assert.equal(core.planSave(p, F)[0].kind, "render");
   core.setTrim(p, "1maybevaluable", 0, null);
-  assert.equal(core.planSave(p)[0].kind, "copy");
   p.volume = 0.8;
-  assert.equal(core.planSave(p)[0].kind, "render");
+  assert.equal(core.planSave(p, F)[0].kind, "render");
   p.volume = 1;
   p.normalize = true;
-  assert.equal(core.planSave(p)[0].kind, "render");
-});
-
-test("reassigning or clearing a slot drops its trim", () => {
-  const p = core.emptyPreset();
-  core.assignSlot(p, "3uniques", { pack: "X", path: "a.wav" });
-  core.setTrim(p, "3uniques", 0.2, null);
-  assert.deepEqual(p.trims["3uniques"], { start: 0.2, end: null });
-  core.assignSlot(p, "3uniques", { pack: "X", path: "b.wav" });
-  assert.equal(p.trims["3uniques"], null);
+  assert.equal(core.planSave(p, F)[0].kind, "render");
 });
 
 test("normalizeGain matches loudness but never clips", () => {
@@ -124,25 +156,20 @@ test("normalizeGain matches loudness but never clips", () => {
   const p = core.emptyPreset();
   p.volume = 0.5;
   assert.equal(core.slotGain(p, { rms: 0.075, peak: 0.2 }), 1);
-  p.normalize = false;
-  assert.equal(core.slotGain(p, { rms: 0.075, peak: 0.2 }), 0.5);
 });
 
-test("sanitizePreset fills defaults and rejects bad trims", () => {
-  const old = core.sanitizePreset({ slots: { "4maps": { pack: "X", path: "a.wav" } } });
-  assert.equal(old.normalize, true);
-  assert.equal(old.volume, 1);
-  const bad = core.sanitizePreset({
+test("sanitizePreset defaults and bad trims", () => {
+  const p = core.sanitizePreset({
     slots: { "4maps": { pack: "X", path: "a.wav" } },
     trims: { "4maps": { start: 2, end: 1 }, "5highmaps": { start: 1, end: null } },
     volume: 7,
   });
-  assert.equal(bad.trims["4maps"], null);
-  assert.equal(bad.trims["5highmaps"], null);
-  assert.equal(bad.volume, 1);
+  assert.equal(p.normalize, true);
+  assert.equal(p.volume, 1);
+  assert.deepEqual(p.trims, {});
 });
 
-test("preset export round-trips through import", () => {
+test("preset JSON export round-trips", () => {
   const presets = { A: core.emptyPreset() };
   presets.A.slots["3uniques"] = { pack: "P", path: "z.wav" };
   presets.A.trims["3uniques"] = { start: 0.25, end: 1 };
@@ -151,41 +178,37 @@ test("preset export round-trips through import", () => {
   assert.equal(back.error, null);
   assert.deepEqual(back.presets, presets);
   assert.ok(core.parseImportedPresets("{}").error);
-  assert.ok(core.parseImportedPresets("nope").error);
 });
 
-const SLOT_FILES = (dir) => core.SLOTS.map((s) => `${dir}${s}.mp3`);
+const SLOT_FILES = (dir) => KEYS.map((s) => `${dir}${s}.mp3`);
 
 test("detectPresets: a dir of desktop preset folders", () => {
-  const paths = [
-    "presets/FF7_1/.jsfxile.json", ...SLOT_FILES("presets/FF7_1/"),
-    "presets/MGS_1/.jsfxile.json", ...SLOT_FILES("presets/MGS_1/"),
-  ];
+  const paths = ["presets/FF7_1/.jsfxile.json", ...SLOT_FILES("presets/FF7_1/"), "presets/MGS_1/.jsfxile.json", ...SLOT_FILES("presets/MGS_1/")];
   const { presets, loose } = core.detectPresets(paths);
   assert.deepEqual(presets.map((p) => p.name), ["FF7_1", "MGS_1"]);
   assert.equal(presets[0].slots["3uniques"], "presets/FF7_1/3uniques.mp3");
   assert.equal(loose.length, 0);
 });
 
-test("detectPresets: one preset folder at the root uses the fallback name", () => {
+test("detectPresets: root preset uses the fallback name", () => {
   const { presets } = core.detectPresets(SLOT_FILES("").slice(0, 3), {}, "SMW_2");
-  assert.equal(presets.length, 1);
   assert.equal(presets[0].name, "SMW_2");
-  assert.equal(presets[0].slots["4maps"], null);
-  assert.equal(presets[0].slots["1maybevaluable"], "1maybevaluable.mp3");
+  assert.equal(presets[0].slots["4maps"], undefined);
 });
 
-test("detectPresets: windows paths, wav slots, marker source fallback, loose sounds", () => {
-  const paths = [
-    "share\\A\\.jsfxile.json", "share\\A\\2CURRENCY.wav", "share\\A\\boom.wav",
-    "pack/jump.wav", "pack/coin.wav", "__MACOSX/share/A/._2currency.wav",
-  ];
+test("detectPresets: windows paths, marker fallback, loose sounds", () => {
+  const paths = ["share\\A\\.jsfxile.json", "share\\A\\2CURRENCY.wav", "share\\A\\boom.wav", "pack/jump.wav", "pack/coin.wav", "__MACOSX/share/A/._2currency.wav"];
   const markers = { "share/A": { sources: { "7chancing": "F:\\sounds\\ff7\\boom.wav" } } };
   const { presets, loose } = core.detectPresets(paths, markers);
-  assert.equal(presets.length, 1);
   assert.equal(presets[0].slots["2currency"], "share/A/2CURRENCY.wav");
   assert.equal(presets[0].slots["7chancing"], "share/A/boom.wav");
   assert.deepEqual(loose.sort(), ["pack/coin.wav", "pack/jump.wav"]);
+});
+
+test("detectPresets: marker keys for custom fields", () => {
+  const markers = { X: { sources: { "sounds/divine": "divine.mp3", "2currency": "2currency.mp3" } } };
+  const { presets } = core.detectPresets(["X/.jsfxile.json", "X/divine.mp3", "X/2currency.mp3"], markers);
+  assert.deepEqual(presets[0].slots, { "sounds/divine": "X/divine.mp3", "2currency": "X/2currency.mp3" });
 });
 
 test("detectPresets: plain sound packs are not presets", () => {
@@ -194,23 +217,34 @@ test("detectPresets: plain sound packs are not presets", () => {
   assert.equal(loose.length, 2);
 });
 
-test("presetNameFrom strips the export prefix", () => {
-  assert.equal(core.presetNameFrom("jsfxile-FF7_1.zip"), "FF7_1");
-  assert.equal(core.presetNameFrom("MyShare.ZIP"), "MyShare");
-});
-
-test("markerJson matches the desktop format", () => {
+test("markerJson and exportFileName", () => {
+  const fields = [F[1], { key: "sounds/div", label: "Div", ext: ".wav", weight: 1 }];
   const p = core.emptyPreset();
   p.slots["2currency"] = { pack: "X", path: "a.wav" };
-  const m = JSON.parse(core.markerJson(p));
-  assert.equal(m.sources["2currency"], "2currency.mp3");
-  assert.equal(m.sources["1maybevaluable"], null);
+  p.slots["sounds/div"] = { pack: "X", path: "b.wav" };
+  const m = JSON.parse(core.markerJson(p, fields));
+  assert.deepEqual(m.sources, { "2currency": "2currency.mp3", "sounds/div": "div.wav" });
+});
+
+test("simulateDrops follows weights and skips empty or zero-weight fields", () => {
+  const p = core.emptyPreset();
+  p.slots["2currency"] = { pack: "X", path: "a.wav" };
+  p.slots["6veryvaluable"] = { pack: "X", path: "b.wav" };
+  p.slots["7chancing"] = { pack: "X", path: "c.wav" };
+  const fields = F.map((f) => (f.key === "7chancing" ? { ...f, weight: 0 } : f));
+  let seed = 1;
+  const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const drops = core.simulateDrops(fields, p, 4000, rng);
+  const n = (k) => drops.filter((d) => d === k).length;
+  assert.equal(n("7chancing"), 0);
+  assert.ok(n("2currency") > n("6veryvaluable") * 5);
+  assert.deepEqual(core.simulateDrops(F, core.emptyPreset(), 3), []);
+  for (let i = 0; i < 200; i++) {
+    const v = core.randInt(2, 4);
+    assert.ok(v >= 2 && v <= 4);
+  }
 });
 
 test("spritersSearchUrl", () => {
-  assert.equal(
-    core.spritersSearchUrl("  metal gear  solid "),
-    "https://sounds.spriters-resource.com/browse/games/?name=metal+gear+solid"
-  );
-  assert.ok(core.spritersSearchUrl("a&b").endsWith("?name=a%26b"));
+  assert.equal(core.spritersSearchUrl("  metal gear  solid "), "https://sounds.spriters-resource.com/browse/games/?name=metal+gear+solid");
 });

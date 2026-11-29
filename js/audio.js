@@ -40,6 +40,32 @@ export function play(blob, onEnded) {
   return player.play();
 }
 
+// Overlapping playback for the loot simulation: doesn't stop other sounds.
+const overlays = new Set();
+
+export async function playOverlay(buffer) {
+  const c = audioCtx();
+  if (c.state === "suspended") await c.resume();
+  const src = c.createBufferSource();
+  src.buffer = buffer;
+  src.connect(c.destination);
+  overlays.add(src);
+  src.onended = () => overlays.delete(src);
+  src.start();
+}
+
+export function stopOverlays() {
+  for (const src of overlays) {
+    src.onended = null;
+    try {
+      src.stop();
+    } catch {
+      /* already stopped */
+    }
+  }
+  overlays.clear();
+}
+
 export async function playBuffer(buffer, onEnded) {
   stop();
   const c = audioCtx();
@@ -135,6 +161,40 @@ function toInt16(floats) {
     out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
   }
   return out;
+}
+
+// 16-bit PCM WAV, for filters that reference .wav files.
+export function encodeWav(buffer) {
+  const channels = Math.min(2, buffer.numberOfChannels);
+  const rate = buffer.sampleRate;
+  const frames = buffer.length;
+  const bytes = frames * channels * 2;
+  const view = new DataView(new ArrayBuffer(44 + bytes));
+  const str = (o, s) => [...s].forEach((ch, i) => view.setUint8(o + i, ch.charCodeAt(0)));
+  str(0, "RIFF");
+  view.setUint32(4, 36 + bytes, true);
+  str(8, "WAVE");
+  str(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channels, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * channels * 2, true);
+  view.setUint16(32, channels * 2, true);
+  view.setUint16(34, 16, true);
+  str(36, "data");
+  view.setUint32(40, bytes, true);
+  const data = [];
+  for (let ch = 0; ch < channels; ch++) data.push(buffer.getChannelData(ch));
+  let o = 44;
+  for (let i = 0; i < frames; i++) {
+    for (let ch = 0; ch < channels; ch++) {
+      const s = Math.max(-1, Math.min(1, data[ch][i]));
+      view.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      o += 2;
+    }
+  }
+  return new Blob([view.buffer], { type: "audio/wav" });
 }
 
 export function encodeMp3(buffer, kbps = 192) {
