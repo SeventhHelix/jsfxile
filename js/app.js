@@ -95,10 +95,6 @@ async function packPaths(pack) {
 
 const refExists = async (ref) => (await packPaths(ref.pack)).has(ref.path);
 
-function closeMenus() {
-  for (const d of $$("details.menu[open]")) d.open = false;
-}
-
 // ---------- playback ----------
 
 function markPlaying() {
@@ -211,8 +207,8 @@ function renderPresets() {
   sel.replaceChildren(...names.map((n) => el("option", { value: n, selected: n === ui.state.current }, n)));
   sel.hidden = names.length === 0;
   const has = !!currentPreset();
-  for (const id of ["presetRename", "presetDuplicate", "presetDelete"]) $(id).disabled = !has;
-  $("presetExport").disabled = names.length === 0;
+  for (const id of ["presetRename", "presetDuplicate", "presetDelete"]) $(id).hidden = !has;
+  $("presetExport").hidden = names.length === 0;
 }
 
 function selectPreset(name) {
@@ -592,8 +588,8 @@ function wireStash() {
     selectSound(ui.visible[next], true);
   });
 
-  for (const b of $$('[data-act="addZip"]')) b.addEventListener("click", () => { closeMenus(); $("zipInput").click(); });
-  for (const b of $$('[data-act="addFolder"]')) b.addEventListener("click", () => { closeMenus(); $("folderInput").click(); });
+  for (const b of $$('[data-act="addZip"]')) b.addEventListener("click", () => $("zipInput").click());
+  for (const b of $$('[data-act="addFolder"]')) b.addEventListener("click", () => $("folderInput").click());
   for (const f of [$("findForm"), $("findFormEmpty")]) {
     f.addEventListener("submit", (e) => {
       e.preventDefault();
@@ -602,7 +598,6 @@ function wireStash() {
   }
 
   $("packRename").addEventListener("click", async () => {
-    closeMenus();
     const old = ui.pack;
     if (!old) return;
     const input = prompt("Rename this pack to:", old);
@@ -618,7 +613,6 @@ function wireStash() {
   });
 
   $("packDelete").addEventListener("click", async () => {
-    closeMenus();
     const name = ui.pack;
     if (!name) return;
     const used = Object.values(ui.state.presets).filter((p) => SLOTS.some((s) => p.slots[s] && p.slots[s].pack === name)).length;
@@ -912,7 +906,7 @@ function wireSend() {
   });
 }
 
-// ---------- global keys & menus ----------
+// ---------- global keys ----------
 
 function wireGlobal() {
   document.addEventListener("keydown", (e) => {
@@ -923,16 +917,11 @@ function wireGlobal() {
       assignSelected(SLOTS[Number(e.key) - 1]);
     } else if (e.key === "Escape") {
       stopPlayback();
-      closeMenus();
     } else if (e.key === " " && e.target.closest("#soundList") && ui.selected) {
       e.preventDefault();
       playRef({ pack: ui.pack, path: ui.selected }, `lib:${ui.selected}`);
     }
   });
-  document.addEventListener("click", (e) => {
-    for (const d of $$("details.menu[open]")) if (!d.contains(e.target)) d.open = false;
-  });
-  for (const btn of $$(".menupanel button")) btn.addEventListener("click", closeMenus);
 }
 
 // ---------- boot ----------

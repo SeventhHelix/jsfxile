@@ -80,34 +80,6 @@ code { font-family: var(--digital); font-size: 18px; }
 h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; letter-spacing: .02em; }
 :focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 2px; }
 
-/* ---------- emblem ---------- */
-
-.emblem {
-  position: relative;
-  width: 34px; height: 34px;
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-}
-.emblem::before {
-  content: "";
-  position: absolute; inset: 5px;
-  transform: rotate(45deg);
-  background: linear-gradient(135deg, var(--brass-hi), var(--brass-lo));
-  box-shadow: 0 0 0 1px var(--brass-lo);
-}
-.emblem::after {
-  content: "";
-  position: relative;
-  width: 16px; height: 16px;
-  background: var(--on-brass);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 9h4l6-5v16l-6-5H3z'/%3E%3Cpath d='M16.5 8.5c1.8 2 1.8 5 0 7' stroke='black' stroke-width='2.2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat;
-          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 9h4l6-5v16l-6-5H3z'/%3E%3Cpath d='M16.5 8.5c1.8 2 1.8 5 0 7' stroke='black' stroke-width='2.2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat;
-}
-.emblem.big { width: 64px; height: 64px; }
-.emblem.big::before { inset: 10px; }
-.emblem.big::after { width: 26px; height: 26px; }
-
 /* ---------- masthead ---------- */
 
 .masthead {
@@ -121,7 +93,6 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; letter-sp
   border-bottom: 1px solid var(--line);
   position: relative;
 }
-.wordmark { display: flex; align-items: center; gap: 14px; }
 h1 { font-size: 30px; font-weight: 700; color: var(--brass-hi); line-height: 1.1; }
 .motto { margin: 2px 0 0; color: var(--muted); }
 
@@ -183,7 +154,6 @@ h2 { font-size: 22px; }
 .btn.primary:hover:not(:disabled) { color: var(--on-brass); filter: brightness(1.08); }
 .btn.quiet { border-color: transparent; color: var(--muted); height: 32px; padding: 0 8px; }
 .btn.quiet:hover:not(:disabled) { border-color: transparent; color: var(--brass-hi); }
-.btn.icon { width: 38px; padding: 0; display: grid; place-items: center; font-size: 20px; letter-spacing: 1px; }
 .btnrow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .btnrow.center { justify-content: center; }
 
@@ -200,29 +170,11 @@ select, input[type="search"] {
 select:hover, input[type="search"]:hover { border-color: var(--line-hi); }
 input::placeholder { color: var(--muted); opacity: .8; }
 
-/* ---------- menus ---------- */
+/* ---------- select + action rows ---------- */
 
-.menu { position: relative; }
-.menu summary { list-style: none; }
-.menu summary::-webkit-details-marker { display: none; }
-.menu[open] summary { border-color: var(--brass); color: var(--brass-hi); }
-.menupanel {
-  position: absolute; z-index: 5; top: calc(100% + 6px); left: 0;
-  min-width: 210px; padding: 6px;
-  background: var(--raised);
-  border: 1px solid var(--line-hi);
-  box-shadow: 0 14px 34px -10px rgba(0, 0, 0, .6);
-  display: grid;
-}
-.menupanel.right, .packbar .menupanel { left: auto; right: 0; }
-.menupanel button {
-  font: 15px var(--body); text-align: left; color: var(--text);
-  background: none; border: 0; padding: 8px 10px; cursor: pointer; border-radius: 2px;
-}
-.menupanel button:hover:not(:disabled) { background: color-mix(in srgb, var(--brass) 16%, transparent); }
-.menupanel button:disabled { opacity: .4; cursor: default; }
-.menupanel button.danger:hover:not(:disabled) { color: var(--rust); }
-.menupanel hr { border: 0; border-top: 1px solid var(--line); margin: 6px 4px; width: auto; }
+.wide { width: 100%; font-weight: 500; }
+.actions { display: flex; flex-wrap: wrap; gap: 2px 4px; margin: 6px 0 12px -8px; }
+.btn.quiet.danger:hover:not(:disabled) { color: var(--rust); }
 
 /* ---------- stash ---------- */
 
@@ -233,7 +185,7 @@ input::placeholder { color: var(--muted); opacity: .8; }
   padding: 18px;
 }
 .onboard { text-align: center; padding: 44px 28px !important; }
-.onboard h3 { font-size: 21px; margin: 14px 0 8px; color: var(--text); }
+.onboard h3 { font-size: 21px; margin: 0 0 8px; color: var(--text); }
 .onboard p { margin: 0 auto 22px; max-width: 40ch; color: var(--muted); }
 .onboard .fine { font-size: 14px; margin: 10px auto 26px; }
 .find { display: flex; gap: 8px; }
@@ -242,8 +194,6 @@ input::placeholder { color: var(--muted); opacity: .8; }
 .or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 14px; margin: 0 0 16px; }
 .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 
-.packbar { display: flex; gap: 8px; margin-bottom: 10px; }
-.packbar select { flex: 1; font-weight: 500; }
 .filter { width: 100%; margin-bottom: 10px; }
 .find.compact { margin-top: 14px; }
 .find.compact input { height: 34px; font-size: 15px; }
@@ -279,8 +229,6 @@ input::placeholder { color: var(--muted); opacity: .8; }
 
 /* ---------- loot slots ---------- */
 
-.presetpick { display: flex; gap: 8px; align-items: center; }
-.presetpick select { max-width: 220px; font-weight: 500; }
 
 .cue { margin: 0 0 14px; color: var(--muted); min-height: 24px; }
 .cue b { color: var(--brass-hi); font-weight: 700; }

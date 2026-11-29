@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>jSFXile</title>
   <meta name="description" content="Pick loot alert sounds for Path of Exile in your browser.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='5' y='5' width='22' height='22' transform='rotate(45 16 16)' fill='%23c8a25a'/%3E%3Cpath d='M10 13.5h3l4-3.5v12l-4-3.5h-3z' fill='%231a1208'/%3E%3Cpath d='M19.5 13c1.3 1.6 1.3 4.4 0 6' stroke='%231a1208' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%2317130f'/%3E%3Cpath d='M7 12.5h4l6-5v17l-6-5H7z' fill='%23c8a25a'/%3E%3Cpath d='M21 11.5c2 2.5 2 6.5 0 9' stroke='%23c8a25a' stroke-width='2.2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Cinzel:wght@600;700&family=VT323&display=swap">
@@ -16,11 +16,8 @@
 <body>
   <header class="masthead">
     <div class="wordmark">
-      <span class="emblem" aria-hidden="true"></span>
-      <div>
-        <h1>jSFXile</h1>
-        <p class="motto">Loot alert sounds for Path of Exile</p>
-      </div>
+      <h1>jSFXile</h1>
+      <p class="motto">Loot alert sounds for Path of Exile</p>
     </div>
     <ol class="steps" id="steps" aria-label="Progress">
       <li data-step="1"><span class="num">1</span>Add sounds</li>
@@ -37,7 +34,6 @@
       </header>
 
       <div class="onboard" id="stashEmpty">
-        <span class="emblem big" aria-hidden="true"></span>
         <h3>No sounds yet</h3>
         <p>Search for a sound pack, download its zip, and drop it here.</p>
         <form class="find" id="findFormEmpty">
@@ -53,18 +49,12 @@
       </div>
 
       <div class="stashfull" id="stashFull" hidden>
-        <div class="packbar">
-          <select id="packSelect" aria-label="Sound pack"></select>
-          <details class="menu" id="packMenu">
-            <summary class="btn icon" aria-label="Pack actions" title="Pack actions">⋯</summary>
-            <div class="menupanel">
-              <button data-act="addZip">Add a zip…</button>
-              <button data-act="addFolder">Add a folder…</button>
-              <hr>
-              <button id="packRename">Rename this pack</button>
-              <button id="packDelete" class="danger">Remove this pack</button>
-            </div>
-          </details>
+        <select id="packSelect" class="wide" aria-label="Sound pack"></select>
+        <div class="actions">
+          <button class="btn quiet" data-act="addZip">Add zip</button>
+          <button class="btn quiet" data-act="addFolder">Add folder</button>
+          <button class="btn quiet" id="packRename">Rename</button>
+          <button class="btn quiet danger" id="packDelete">Remove</button>
         </div>
         <input type="search" id="soundFilter" class="filter" placeholder="Filter sounds" aria-label="Filter sounds">
         <ul class="sounds" id="soundList" tabindex="0" aria-label="Sounds in this pack"></ul>
@@ -81,23 +71,19 @@
     <section class="loot" aria-labelledby="lootTitle">
       <header class="panelhead">
         <h2 id="lootTitle">Alerts</h2>
-        <div class="presetpick">
-          <select id="presetSelect" aria-label="Preset"></select>
-          <details class="menu" id="presetMenu">
-            <summary class="btn icon" aria-label="Preset actions" title="Preset actions">⋯</summary>
-            <div class="menupanel right">
-              <button id="presetNew">New preset…</button>
-              <button id="presetRename">Rename preset…</button>
-              <button id="presetDuplicate">Duplicate preset…</button>
-              <button id="presetDelete" class="danger">Delete preset</button>
-              <hr>
-              <button id="presetImport">Import presets…</button>
-              <button id="presetExport">Export presets</button>
-            </div>
-          </details>
-          <input type="file" id="presetImportInput" accept=".json,application/json" hidden>
-        </div>
       </header>
+      <div class="presetbar">
+        <select id="presetSelect" class="wide" aria-label="Preset"></select>
+        <div class="actions">
+          <button class="btn quiet" id="presetNew">New</button>
+          <button class="btn quiet" id="presetRename">Rename</button>
+          <button class="btn quiet" id="presetDuplicate">Duplicate</button>
+          <button class="btn quiet danger" id="presetDelete">Delete</button>
+          <button class="btn quiet" id="presetImport">Import</button>
+          <button class="btn quiet" id="presetExport">Export</button>
+        </div>
+        <input type="file" id="presetImportInput" accept=".json,application/json" hidden>
+      </div>
 
       <p class="cue" id="cue"></p>
       <ol class="slots" id="slotList"></ol>
