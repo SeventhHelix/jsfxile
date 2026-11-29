@@ -186,7 +186,7 @@ function renderChrome() {
   const cue = $("cue");
   cue.replaceChildren();
   if (ui.selected) {
-    cue.append("Click a slot or press ", el("b", {}, "1–7"), " to use ", el("b", {}, soundTitle(ui.selected)), ".");
+    cue.append(el("b", {}, soundTitle(ui.selected)), " → click a slot or press 1–7");
   } else if (ui.packs.length) {
     cue.append("Pick a sound, then click a slot.");
   } else {
@@ -207,8 +207,8 @@ function renderPresets() {
   sel.replaceChildren(...names.map((n) => el("option", { value: n, selected: n === ui.state.current }, n)));
   sel.hidden = names.length === 0;
   const has = !!currentPreset();
-  for (const id of ["presetRename", "presetDuplicate", "presetDelete"]) $(id).hidden = !has;
-  $("presetExport").hidden = names.length === 0;
+  for (const id of ["presetRename", "presetDuplicate", "presetDelete", "presetExport"]) $(id).hidden = !has;
+  $("presetExportAll").hidden = names.length < 2;
 }
 
 function selectPreset(name) {
@@ -268,14 +268,14 @@ function wirePresets() {
     delete ui.state.presets[name];
     selectPreset(presetNames()[0] || null);
   });
-  $("presetExport").addEventListener("click", () => {
-    downloadBlob(new Blob([core.exportPresetsJson(ui.state.presets)], { type: "application/json" }), "jsfxile-presets.json");
-  });
+  $("presetExport").addEventListener("click", () => exportPresets([ui.state.current]));
+  $("presetExportAll").addEventListener("click", () => exportPresets(presetNames()));
   $("presetImport").addEventListener("click", () => $("presetImportInput").click());
   $("presetImportInput").addEventListener("change", async (e) => {
     const file = e.target.files[0];
     e.target.value = "";
     if (!file) return;
+    if (/\.zip$/i.test(file.name)) return importZip(file);
     const { presets, error } = core.parseImportedPresets(await file.text());
     if (error) return toast(error, true);
     let last = null;
@@ -640,7 +640,7 @@ function wireStash() {
 
 function unzipAsync(bytes) {
   return new Promise((resolve, reject) => {
-    unzip(bytes, { filter: (f) => core.isAudioFile(f.name) }, (err, out) => (err ? reject(err) : resolve(out)));
+    unzip(bytes, { filter: (f) => core.isAudioFile(f.name) || core.isMarker(f.name) }, (err, out) => (err ? reject(err) : resolve(out)));
   });
 }
 
@@ -664,6 +664,66 @@ async function storePack(suggestedName, rawFiles) {
   requestPersistence();
   await refreshPacks(name);
   toast(`Added "${name}" (${plural(files.length, "sound")}).`);
+}
+
+// Any import (zip, folder, dropped files) lands here. Preset folders (.jsfxile.json or
+// slot-named files) become presets; any other audio becomes a sound pack.
+async function importFiles(sourceName, raw) {
+  const blobs = new Map(raw.map((f) => [core.cleanPath(f.path), f.blob]));
+  const markers = {};
+  for (const [path, blob] of blobs) {
+    if (!core.isMarker(path)) continue;
+    try {
+      markers[path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ""] = JSON.parse(await blob.text());
+    } catch {
+      /* unreadable marker: slot-named files still work */
+    }
+  }
+  const { presets, loose } = core.detectPresets([...blobs.keys()], markers, core.presetNameFrom(sourceName));
+  if (presets.length) await storePresets(sourceName, presets, blobs);
+  if (loose.length) await storePack(sourceName, loose.map((path) => ({ path, blob: blobs.get(path) })));
+  if (!presets.length && !loose.length) toast(`No sounds in "${sourceName}".`, true);
+}
+
+async function storePresets(sourceName, found, blobs) {
+  const single = found.length === 1;
+  let packName = single ? found[0].name : core.presetNameFrom(sourceName);
+  const names = [];
+  for (const p of found) names.push(core.uniqueName(p.name, names));
+
+  const clashes = names.filter((n) => ui.state.presets[n]);
+  const packClash = ui.packs.some((p) => p.name === packName);
+  let replace = false;
+  if (clashes.length || packClash) {
+    const list = [...new Set([...clashes, ...(packClash ? [packName] : [])])].join(", ");
+    replace = confirm(`Already have: ${list}\n\nOK = replace\nCancel = keep both`);
+  }
+  if (replace) {
+    if (packClash) await db.deletePack(packName);
+  } else {
+    packName = core.uniqueName(packName, ui.packs.map((p) => p.name));
+    names.forEach((n, i) => (names[i] = core.uniqueName(n, [...presetNames(), ...names.slice(0, i)])));
+  }
+
+  const files = [];
+  const pathFor = (presetIdx, full) => (single ? core.baseName(full) : `${names[presetIdx]}/${core.baseName(full)}`);
+  found.forEach((p, i) => {
+    for (const full of p.files) files.push({ path: pathFor(i, full), blob: blobs.get(full) });
+  });
+  await db.savePack(packName, files);
+
+  found.forEach((p, i) => {
+    // Imported files are already final, so don't re-level or re-scale them.
+    const preset = core.emptyPreset();
+    preset.normalize = false;
+    for (const s of SLOTS) if (p.slots[s]) preset.slots[s] = { pack: packName, path: pathFor(i, p.slots[s]) };
+    ui.state.presets[names[i]] = preset;
+  });
+  saveState();
+  requestPersistence();
+  await refreshPacks(packName);
+  selectPreset(names[0]);
+  toast(single ? `Imported preset "${names[0]}".` : `Imported ${plural(names.length, "preset")}.`);
 }
 
 async function requestPersistence() {
@@ -694,14 +754,16 @@ async function withBusy(label, fn) {
 async function importZip(file) {
   await withBusy(`Opening ${file.name}…`, async () => {
     const out = await unzipAsync(new Uint8Array(await file.arrayBuffer()));
-    await storePack(file.name, Object.entries(out).map(([path, data]) => ({ path, blob: blobFor(path, data) })));
+    await importFiles(file.name, Object.entries(out).map(([path, data]) => ({ path, blob: blobFor(path, data) })));
   });
 }
 
+// files: [{path, file}]
 async function importFileList(files, fallbackName) {
-  const audioFiles = files.filter((f) => core.isAudioFile(f.path));
-  if (audioFiles.length === 0) return toast("No sound files found there.", true);
-  await withBusy("Adding sounds…", () => storePack(fallbackName, audioFiles.map((f) => ({ path: f.path, blob: blobFor(f.path, f.file) }))));
+  const keep = files.filter((f) => core.isAudioFile(f.path) || core.isMarker(f.path));
+  if (!keep.some((f) => core.isAudioFile(f.path))) return toast("No sounds found.", true);
+  const root = keep[0].path.includes("/") ? keep[0].path.split("/")[0] : fallbackName;
+  await withBusy("Adding…", () => importFiles(root, keep.map((f) => ({ path: f.path, blob: blobFor(f.path, f.file) }))));
 }
 
 function readEntryFiles(entry, prefix = "") {
@@ -758,12 +820,12 @@ function wireDrop() {
       const file = plainFiles[idx];
       if (entry && entry.isDirectory) folders.push(entry);
       else if (file && /\.zip$/i.test(file.name)) zips.push(file);
-      else if (file && core.isAudioFile(file.name)) loose.push({ path: file.name, file });
+      else if (file && (core.isAudioFile(file.name) || core.isMarker(file.name))) loose.push({ path: file.name, file });
     });
     for (const z of zips) await importZip(z);
     for (const dir of folders) await importFileList(await readEntryFiles(dir), dir.name);
     if (loose.length) await importFileList(loose, "Dropped sounds");
-    if (!zips.length && !folders.length && !loose.length) toast("Drop .zip files, folders, or .wav/.mp3 files.", true);
+    if (!zips.length && !folders.length && !loose.length) toast("Drop zips, folders or sound files.", true);
   });
 }
 
@@ -785,10 +847,10 @@ function renderSend() {
   $("mix").hidden = filled === 0;
 
   let note;
-  if (filled === 0) note = "Assign a sound to export.";
+  if (filled === 0) note = "Assign a sound first.";
   else if (fsSupported && ui.folder) note = `Saves to “${ui.folder.name}”.`;
-  else if (fsSupported) note = "You'll pick your game folder on the first save.";
-  else note = "Extract the zip into your game folder.";
+  else if (fsSupported) note = "Pick your game folder on first save.";
+  else note = "Extract into your game folder.";
   $("sendNote").textContent = note;
 }
 
@@ -796,13 +858,41 @@ function logLines(lines) {
   $("log").replaceChildren(...lines.map(([ok, text]) => el("li", { class: ok ? "ok" : "fail" }, `${ok ? "✓" : "✗"} ${text}`)));
 }
 
-async function renderSlotAudio(action) {
+async function renderSlotAudio(action, preset = currentPreset()) {
   if (action.kind === "copy") {
     const blob = await db.getSound(action.source.pack, action.source.path);
     if (!blob) throw new Error(`missing sound: ${core.baseName(action.source.path)}`);
     return blob;
   }
-  return audio.encodeMp3(await slotBuffer(currentPreset(), action.slot));
+  return audio.encodeMp3(await slotBuffer(preset, action.slot));
+}
+
+// Shareable zip: one folder per preset with its slot mp3s and a .jsfxile.json,
+// the same layout the desktop app uses. Importing it here recreates the presets.
+async function exportPresets(names) {
+  names = names.filter((n) => ui.state.presets[n]);
+  if (!names.length) return;
+  await withBusy("Building zip…", async () => {
+    const files = {};
+    const lines = [];
+    for (const name of names) {
+      const preset = ui.state.presets[name];
+      const dir = name.replace(/[\\/:*?"<>|]+/g, "_");
+      for (const action of core.planSave(preset)) {
+        if (action.kind === "delete") continue;
+        try {
+          files[`${dir}/${action.dest}`] = [new Uint8Array(await (await renderSlotAudio(action, preset)).arrayBuffer()), { level: 0 }];
+        } catch (err) {
+          lines.push([false, `${name} / ${slotLabel(action.slot)}: ${err.message || err}`]);
+        }
+      }
+      files[`${dir}/${core.MARKER_FILENAME}`] = new TextEncoder().encode(core.markerJson(preset));
+    }
+    logLines(lines);
+    const zipName = names.length === 1 ? `${names[0].replace(/[^\w.-]+/g, "_")}.zip` : "jsfxile-presets.zip";
+    downloadBlob(new Blob([zipSync(files)], { type: "application/zip" }), zipName);
+    toast(`Downloaded ${zipName}.`);
+  });
 }
 
 async function getFolder() {

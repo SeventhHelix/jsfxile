@@ -20,9 +20,9 @@
       <p class="motto">Loot alert sounds for Path of Exile</p>
     </div>
     <ol class="steps" id="steps" aria-label="Progress">
-      <li data-step="1"><span class="num">1</span>Add sounds</li>
-      <li data-step="2"><span class="num">2</span>Assign</li>
-      <li data-step="3"><span class="num">3</span>Export</li>
+      <li data-step="1">1 Add sounds</li>
+      <li data-step="2">2 Assign</li>
+      <li data-step="3">3 Export</li>
     </ol>
   </header>
 
@@ -35,16 +35,14 @@
 
       <div class="onboard" id="stashEmpty">
         <h3>No sounds yet</h3>
-        <p>Search for a sound pack, download its zip, and drop it here.</p>
         <form class="find" id="findFormEmpty">
-          <input type="search" placeholder="Search a game, e.g. Metal Gear Solid" aria-label="Search The Sounds Resource for a game">
+          <input type="search" placeholder="Search sound packs" aria-label="Search The Sounds Resource for a game">
           <button type="submit" class="btn primary">Search</button>
         </form>
-        <p class="fine">Opens The Sounds Resource in a new tab.</p>
         <div class="or"><span>or</span></div>
         <div class="btnrow center">
-          <button class="btn" data-act="addZip">Add a zip</button>
-          <button class="btn" data-act="addFolder">Add a folder</button>
+          <button class="btn" data-act="addZip">Add zip</button>
+          <button class="btn" data-act="addFolder">Add folder</button>
         </div>
       </div>
 
@@ -56,7 +54,7 @@
           <button class="btn quiet" id="packRename">Rename</button>
           <button class="btn quiet danger" id="packDelete">Remove</button>
         </div>
-        <input type="search" id="soundFilter" class="filter" placeholder="Filter sounds" aria-label="Filter sounds">
+        <input type="search" id="soundFilter" class="filter" placeholder="Filter" aria-label="Filter sounds">
         <ul class="sounds" id="soundList" tabindex="0" aria-label="Sounds in this pack"></ul>
         <form class="find compact" id="findForm">
           <input type="search" placeholder="Find more packs" aria-label="Search The Sounds Resource for more packs">
@@ -81,15 +79,16 @@
           <button class="btn quiet danger" id="presetDelete">Delete</button>
           <button class="btn quiet" id="presetImport">Import</button>
           <button class="btn quiet" id="presetExport">Export</button>
+          <button class="btn quiet" id="presetExportAll">Export all</button>
         </div>
-        <input type="file" id="presetImportInput" accept=".json,application/json" hidden>
+        <input type="file" id="presetImportInput" accept=".zip,.json,application/zip,application/json" hidden>
       </div>
 
       <p class="cue" id="cue"></p>
       <ol class="slots" id="slotList"></ol>
 
       <section class="send" aria-labelledby="sendTitle">
-        <h3 id="sendTitle">Export</h3>
+        <h3 id="sendTitle">Game</h3>
         <div class="mix" id="mix">
           <label class="check" title="Match the loudness of all sounds">
             <input type="checkbox" id="normalize" checked> Even out loudness
@@ -114,9 +113,9 @@
     </section>
   </main>
 
-  <p class="foot">Sounds stay in this browser. Nothing is uploaded.</p>
+  <p class="foot">Stored in this browser only.</p>
 
   <div class="dropveil" id="dropVeil" hidden><div>Drop to add</div></div>
-  <div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toastMsg"></span><button id="toastAction" class="btn quiet" hidden></button></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toastMsg"></span></div>
 </body>
 </html>

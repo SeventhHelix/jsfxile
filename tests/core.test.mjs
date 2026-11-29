@@ -154,6 +154,59 @@ test("preset export round-trips through import", () => {
   assert.ok(core.parseImportedPresets("nope").error);
 });
 
+const SLOT_FILES = (dir) => core.SLOTS.map((s) => `${dir}${s}.mp3`);
+
+test("detectPresets: a dir of desktop preset folders", () => {
+  const paths = [
+    "presets/FF7_1/.jsfxile.json", ...SLOT_FILES("presets/FF7_1/"),
+    "presets/MGS_1/.jsfxile.json", ...SLOT_FILES("presets/MGS_1/"),
+  ];
+  const { presets, loose } = core.detectPresets(paths);
+  assert.deepEqual(presets.map((p) => p.name), ["FF7_1", "MGS_1"]);
+  assert.equal(presets[0].slots["3uniques"], "presets/FF7_1/3uniques.mp3");
+  assert.equal(loose.length, 0);
+});
+
+test("detectPresets: one preset folder at the root uses the fallback name", () => {
+  const { presets } = core.detectPresets(SLOT_FILES("").slice(0, 3), {}, "SMW_2");
+  assert.equal(presets.length, 1);
+  assert.equal(presets[0].name, "SMW_2");
+  assert.equal(presets[0].slots["4maps"], null);
+  assert.equal(presets[0].slots["1maybevaluable"], "1maybevaluable.mp3");
+});
+
+test("detectPresets: windows paths, wav slots, marker source fallback, loose sounds", () => {
+  const paths = [
+    "share\\A\\.jsfxile.json", "share\\A\\2CURRENCY.wav", "share\\A\\boom.wav",
+    "pack/jump.wav", "pack/coin.wav", "__MACOSX/share/A/._2currency.wav",
+  ];
+  const markers = { "share/A": { sources: { "7chancing": "F:\\sounds\\ff7\\boom.wav" } } };
+  const { presets, loose } = core.detectPresets(paths, markers);
+  assert.equal(presets.length, 1);
+  assert.equal(presets[0].slots["2currency"], "share/A/2CURRENCY.wav");
+  assert.equal(presets[0].slots["7chancing"], "share/A/boom.wav");
+  assert.deepEqual(loose.sort(), ["pack/coin.wav", "pack/jump.wav"]);
+});
+
+test("detectPresets: plain sound packs are not presets", () => {
+  const { presets, loose } = core.detectPresets(["SNES/a.wav", "SNES/b.wav"]);
+  assert.equal(presets.length, 0);
+  assert.equal(loose.length, 2);
+});
+
+test("presetNameFrom strips the export prefix", () => {
+  assert.equal(core.presetNameFrom("jsfxile-FF7_1.zip"), "FF7_1");
+  assert.equal(core.presetNameFrom("MyShare.ZIP"), "MyShare");
+});
+
+test("markerJson matches the desktop format", () => {
+  const p = core.emptyPreset();
+  p.slots["2currency"] = { pack: "X", path: "a.wav" };
+  const m = JSON.parse(core.markerJson(p));
+  assert.equal(m.sources["2currency"], "2currency.mp3");
+  assert.equal(m.sources["1maybevaluable"], null);
+});
+
 test("spritersSearchUrl", () => {
   assert.equal(
     core.spritersSearchUrl("  metal gear  solid "),

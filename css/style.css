@@ -96,17 +96,10 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; letter-sp
 h1 { font-size: 30px; font-weight: 700; color: var(--brass-hi); line-height: 1.1; }
 .motto { margin: 2px 0 0; color: var(--muted); }
 
-.steps { list-style: none; display: flex; gap: 6px 22px; margin: 0; padding: 0; flex-wrap: wrap; }
-.steps li { display: flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 500; }
-.steps .num {
-  width: 24px; height: 24px; display: grid; place-items: center;
-  font-family: var(--digital); font-size: 20px; line-height: 1;
-  border: 1px solid var(--line-hi); border-radius: 2px;
-}
-.steps li.done { color: var(--text); }
-.steps li.done .num { border-color: var(--brass-lo); color: var(--brass); }
-.steps li.now { color: var(--brass-hi); }
-.steps li.now .num { background: var(--brass); border-color: var(--brass); color: var(--on-brass); }
+.steps { list-style: none; display: flex; gap: 4px 18px; margin: 0; padding: 0; flex-wrap: wrap; font-size: 14px; color: var(--muted); }
+.steps li { opacity: .7; }
+.steps li.done { opacity: 1; }
+.steps li.now { opacity: 1; color: var(--brass-hi); }
 
 /* ---------- layout ---------- */
 
@@ -185,9 +178,8 @@ input::placeholder { color: var(--muted); opacity: .8; }
   padding: 18px;
 }
 .onboard { text-align: center; padding: 44px 28px !important; }
-.onboard h3 { font-size: 21px; margin: 0 0 8px; color: var(--text); }
-.onboard p { margin: 0 auto 22px; max-width: 40ch; color: var(--muted); }
-.onboard .fine { font-size: 14px; margin: 10px auto 26px; }
+.onboard h3 { font-size: 21px; margin: 0 0 18px; color: var(--text); }
+.onboard .or { margin-top: 24px; }
 .find { display: flex; gap: 8px; }
 .find input { flex: 1; }
 .onboard .find { max-width: 480px; margin: 0 auto; }

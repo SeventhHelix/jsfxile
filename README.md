@@ -32,7 +32,14 @@ Sounds are converted to MP3 in the browser. Saving to a folder also removes the 
 
 Design rules for the UI live in [docs/design-principles.md](docs/design-principles.md).
 
-**Presets** can be exported and imported as JSON to back them up or share them. A preset refers to sounds by pack name and file path, so whoever imports it needs the same pack added.
+**Sharing presets.** **Export** downloads the current preset as a zip: a folder named after the preset holding its slot mp3s and a `.jsfxile.json`. The desktop jSFXile app writes the same layout. **Export all** puts every preset in one zip.
+
+Import is flexible. Use **Import**, **Add zip** or **Add folder**, or drop files on the page. Any of these works:
+- one preset folder, or a zip of one (`LOZLTP_2.zip`)
+- a folder of preset folders, like the desktop app's `presets` dir, or a zip of it
+- a flat zip of slot mp3s (like the game zip from **Download zip**)
+
+A folder counts as a preset if it has a `.jsfxile.json` or files named after the slots. Any other audio in the import becomes a normal sound pack.
 
 Browser storage belongs to one browser on one device, and clearing site data wipes it. Export your presets if you care about them.
 

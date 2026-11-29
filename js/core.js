@@ -231,6 +231,87 @@ export function parseImportedPresets(text) {
   return { presets: parseState({ presets: data.presets }).presets, error: null };
 }
 
+// ---------- shared preset folders (.jsfxile.json) ----------
+// A preset folder holds a .jsfxile.json marker and/or files named after the slots
+// (1maybevaluable.mp3 ... 7chancing.mp3). This is what the desktop app writes.
+
+export const MARKER_FILENAME = ".jsfxile.json";
+
+const SLOT_BY_STEM = Object.fromEntries(SLOTS.map((s) => [s.toLowerCase(), s]));
+
+export function cleanPath(p) {
+  return p.replace(/\\/g, "/").replace(/^\/+/, "");
+}
+
+function dirOf(path) {
+  const i = path.lastIndexOf("/");
+  return i < 0 ? "" : path.slice(0, i);
+}
+
+function stemOf(path) {
+  return baseName(path).replace(/\.[^.]+$/, "").toLowerCase();
+}
+
+export function isMarker(path) {
+  return baseName(path).toLowerCase() === MARKER_FILENAME;
+}
+
+export function presetNameFrom(fileName) {
+  return fileName.replace(/\.zip$/i, "").replace(/^jsfxile-/i, "").trim() || "Imported preset";
+}
+
+// paths: every file path in the import (audio and markers). markers: dir -> parsed marker JSON.
+// Returns preset folders found and the audio files that belong to none of them.
+export function detectPresets(paths, markers = {}, fallbackName = "Imported preset") {
+  const files = paths.map(cleanPath).filter((p) => p && !isJunkPath(p.replace(/(^|\/)\.jsfxile\.json$/i, "$1x")));
+  const byDir = new Map();
+  for (const p of files) {
+    const d = dirOf(p);
+    if (!byDir.has(d)) byDir.set(d, []);
+    byDir.get(d).push(p);
+  }
+
+  const presets = [];
+  const used = new Set();
+  for (const [dir, dirFiles] of byDir) {
+    const audio = dirFiles.filter(isAudioFile);
+    const hasMarker = dirFiles.some(isMarker);
+    const slotFiles = audio.filter((p) => SLOT_BY_STEM[stemOf(p)]);
+    if (!hasMarker && slotFiles.length === 0) continue;
+
+    const slots = emptySlots();
+    for (const slot of SLOTS) {
+      const matches = slotFiles.filter((p) => SLOT_BY_STEM[stemOf(p)] === slot);
+      const pick = matches.find((p) => extOf(p) === ".mp3") || matches[0];
+      if (pick) {
+        slots[slot] = pick;
+        continue;
+      }
+      // Fall back to the source named in the marker, if that file is in this folder.
+      const src = markers[dir] && markers[dir].sources && markers[dir].sources[slot];
+      if (typeof src === "string") {
+        const want = baseName(cleanPath(src)).toLowerCase();
+        const found = audio.find((p) => baseName(p).toLowerCase() === want);
+        if (found) slots[slot] = found;
+      }
+    }
+    if (!SLOTS.some((s) => slots[s])) continue;
+    for (const s of SLOTS) if (slots[s]) used.add(slots[s]);
+    presets.push({ name: dir ? baseName(dir) : fallbackName, dir, slots, files: audio });
+    for (const p of audio) used.add(p);
+  }
+  presets.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const loose = files.filter((p) => isAudioFile(p) && !used.has(p));
+  return { presets, loose };
+}
+
+// The marker written next to exported slot files. Same shape the desktop app reads.
+export function markerJson(preset) {
+  const sources = {};
+  for (const s of SLOTS) sources[s] = preset.slots[s] ? `${s}.mp3` : null;
+  return JSON.stringify({ sources }, null, 2);
+}
+
 export function spritersSearchUrl(query) {
   const q = (query || "").trim().replace(/\s+/g, " ");
   return `https://sounds.spriters-resource.com/browse/games/?name=${encodeURIComponent(q).replace(/%20/g, "+")}`;
