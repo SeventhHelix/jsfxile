@@ -4,94 +4,133 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>jSFXile</title>
-  <meta name="description" content="Manage custom loot filter sounds for Path of Exile in your browser. Your sounds never leave your computer.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23b97a2e'/%3E%3Cpath d='M8 13h4l6-5v16l-6-5H8z' fill='%23fff'/%3E%3Cpath d='M21 12c2 2 2 6 0 8' stroke='%23fff' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <meta name="description" content="Pick loot alert sounds for Path of Exile from retro game sound packs, right in your browser. Your sounds never leave your computer.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='5' y='5' width='22' height='22' transform='rotate(45 16 16)' fill='%23c8a25a'/%3E%3Cpath d='M10 13.5h3l4-3.5v12l-4-3.5h-3z' fill='%231a1208'/%3E%3Cpath d='M19.5 13c1.3 1.6 1.3 4.4 0 6' stroke='%231a1208' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Cinzel:wght@600;700&family=VT323&display=swap">
   <link rel="stylesheet" href="css/style.css">
   <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js" defer></script>
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="logo" aria-hidden="true"></span>
+  <header class="masthead">
+    <div class="wordmark">
+      <span class="emblem" aria-hidden="true"></span>
       <div>
         <h1>jSFXile</h1>
-        <p class="tagline">Loot filter sounds for Path of Exile. Everything stays in your browser.</p>
+        <p class="motto">Loot alert sounds for Path of Exile</p>
       </div>
     </div>
-    <div class="storage" id="storage" title="Space used by your sound packs in this browser"></div>
+    <ol class="steps" id="steps" aria-label="Progress">
+      <li data-step="1"><span class="num">1</span>Stock your stash</li>
+      <li data-step="2"><span class="num">2</span>Pick alert sounds</li>
+      <li data-step="3"><span class="num">3</span>Send to the game</li>
+    </ol>
   </header>
 
-  <section class="card presetbar" aria-label="Presets">
-    <label for="presetSelect" class="eyebrow">Preset</label>
-    <select id="presetSelect"></select>
-    <div class="btnrow">
-      <button id="presetNew">New</button>
-      <button id="presetRename">Rename</button>
-      <button id="presetDuplicate">Duplicate</button>
-      <button id="presetDelete" class="danger">Delete</button>
-      <span class="sep"></span>
-      <button id="presetImport" title="Load presets from a .json file">Import</button>
-      <button id="presetExport" title="Save all presets to a .json file">Export</button>
-      <input type="file" id="presetImportInput" accept=".json,application/json" hidden>
-    </div>
-  </section>
+  <main class="layout">
+    <section class="stash" aria-labelledby="stashTitle">
+      <header class="panelhead">
+        <h2 id="stashTitle">Your stash</h2>
+        <span class="readout" id="storage" title="Space your sound packs use in this browser"></span>
+      </header>
 
-  <main class="grid">
-    <section class="card library" aria-label="Sound library">
-      <div class="cardhead">
-        <h2 class="eyebrow">Library</h2>
-        <div class="btnrow">
-          <button id="addZip" class="primary">Add zip</button>
-          <button id="addFolder">Add folder</button>
-          <input type="file" id="zipInput" accept=".zip,application/zip" multiple hidden>
-          <input type="file" id="folderInput" webkitdirectory hidden>
+      <div class="onboard" id="stashEmpty">
+        <span class="emblem big" aria-hidden="true"></span>
+        <h3>Your stash is empty</h3>
+        <p>Bring a zip of retro game sound effects. SNES chimes, PS1 menu blips, whatever sounds good dropping a Divine.</p>
+        <form class="find" id="findFormEmpty">
+          <input type="search" placeholder="Search a game, e.g. Metal Gear Solid" aria-label="Search The Sounds Resource for a game">
+          <button type="submit" class="btn primary">Find sound packs</button>
+        </form>
+        <p class="fine">Opens The Sounds Resource in a new tab. Download a pack there, then drop the zip anywhere on this page.</p>
+        <div class="or"><span>or add one you already have</span></div>
+        <div class="btnrow center">
+          <button class="btn" data-act="addZip">Add a zip</button>
+          <button class="btn" data-act="addFolder">Add a folder</button>
         </div>
       </div>
 
-      <form class="find" id="findForm">
-        <input type="search" id="findInput" placeholder="Find sound packs: e.g. Metal Gear Solid" aria-label="Search for sound packs">
-        <button type="submit">Search</button>
-      </form>
-      <p class="hint">Opens <a href="https://sounds.spriters-resource.com/" target="_blank" rel="noopener">The Sounds Resource</a> in a new tab. Download a pack's zip there, then drop it on this page.</p>
-
-      <div class="packrow" id="packRow">
-        <select id="packSelect" aria-label="Sound pack"></select>
-        <button id="packRename" title="Rename pack">Rename</button>
-        <button id="packDelete" class="danger" title="Remove pack from this browser">Remove</button>
+      <div class="stashfull" id="stashFull" hidden>
+        <div class="packbar">
+          <select id="packSelect" aria-label="Sound pack"></select>
+          <details class="menu" id="packMenu">
+            <summary class="btn icon" aria-label="Pack actions" title="Pack actions">⋯</summary>
+            <div class="menupanel">
+              <button data-act="addZip">Add a zip…</button>
+              <button data-act="addFolder">Add a folder…</button>
+              <hr>
+              <button id="packRename">Rename this pack</button>
+              <button id="packDelete" class="danger">Remove this pack</button>
+            </div>
+          </details>
+        </div>
+        <input type="search" id="soundFilter" class="filter" placeholder="Filter sounds" aria-label="Filter sounds">
+        <ul class="sounds" id="soundList" tabindex="0" aria-label="Sounds in this pack"></ul>
+        <form class="find compact" id="findForm">
+          <input type="search" placeholder="Find more packs" aria-label="Search The Sounds Resource for more packs">
+          <button type="submit" class="btn">Search</button>
+        </form>
       </div>
-      <input type="search" id="soundFilter" placeholder="Filter sounds" aria-label="Filter sounds">
-      <ul class="sounds" id="soundList" tabindex="0" aria-label="Sounds"></ul>
-      <p class="hint keys">Click a sound to hear it. Arrow keys browse, keys <kbd>1</kbd>–<kbd>7</kbd> assign it to a slot, or drag it onto a slot.</p>
+
+      <input type="file" id="zipInput" accept=".zip,application/zip" multiple hidden>
+      <input type="file" id="folderInput" webkitdirectory hidden>
     </section>
 
-    <section class="card slots" aria-label="Slots">
-      <div class="cardhead">
-        <h2 class="eyebrow">Slots</h2>
-        <span class="progress" id="progress"></span>
-      </div>
-      <ol class="slotlist" id="slotList"></ol>
-
-      <div class="export">
-        <h2 class="eyebrow">Send to Path of Exile</h2>
-        <div class="btnrow">
-          <button id="saveFolder" class="primary">Save to game folder</button>
-          <button id="changeFolder" class="linkish" hidden>Change folder</button>
-          <button id="downloadZip">Download zip</button>
+    <section class="loot" aria-labelledby="lootTitle">
+      <header class="panelhead">
+        <h2 id="lootTitle">Loot alerts</h2>
+        <div class="presetpick">
+          <select id="presetSelect" aria-label="Preset"></select>
+          <details class="menu" id="presetMenu">
+            <summary class="btn icon" aria-label="Preset actions" title="Preset actions">⋯</summary>
+            <div class="menupanel right">
+              <button id="presetNew">New preset…</button>
+              <button id="presetRename">Rename preset…</button>
+              <button id="presetDuplicate">Duplicate preset…</button>
+              <button id="presetDelete" class="danger">Delete preset</button>
+              <hr>
+              <button id="presetImport">Import presets…</button>
+              <button id="presetExport">Export presets</button>
+            </div>
+          </details>
+          <input type="file" id="presetImportInput" accept=".json,application/json" hidden>
         </div>
-        <p class="hint" id="folderHint"></p>
-        <p class="hint">Your filter plays files named <code>1maybevaluable.mp3</code> to <code>7chancing.mp3</code> from <code>Documents\My Games\Path of Exile</code> (or <code>Path of Exile 2</code>). Saving writes those files and removes the ones for empty slots.</p>
+      </header>
+
+      <p class="cue" id="cue"></p>
+      <ol class="slots" id="slotList"></ol>
+
+      <section class="send" aria-labelledby="sendTitle">
+        <h3 id="sendTitle">Send to the game</h3>
+        <div class="mix" id="mix">
+          <label class="check" title="Raise quiet sounds and lower loud ones so every alert lands at the same loudness">
+            <input type="checkbox" id="normalize" checked> Even out loudness
+          </label>
+          <label class="vol">
+            Volume
+            <input type="range" id="volume" min="0" max="100" step="1" value="100">
+            <span class="readout" id="volumeOut">100%</span>
+          </label>
+        </div>
+        <div class="btnrow" id="sendButtons">
+          <button class="btn primary" id="saveFolder">Save to game folder</button>
+          <button class="btn" id="downloadZip">Download zip</button>
+        </div>
+        <p class="sendnote" id="sendNote"></p>
+        <div class="pathchip">
+          <code id="gamePath">Documents\My Games\Path of Exile</code>
+          <button class="btn quiet" id="copyPath" title="Copy folder path">Copy</button>
+        </div>
         <ul class="log" id="log" aria-live="polite"></ul>
-      </div>
+      </section>
     </section>
   </main>
 
-  <div class="dropveil" id="dropVeil" hidden><div>Drop zips, folders or sound files to add them</div></div>
-  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <p class="foot">Your stash never leaves this browser. Nothing is uploaded. Use sounds you have the right to use.</p>
 
-  <footer class="foot">
-    Sound packs are stored only in this browser (IndexedDB) and presets in local storage. Nothing is uploaded anywhere.
-    Use sounds you have the right to use.
-  </footer>
+  <div class="dropveil" id="dropVeil" hidden><div><span class="emblem big" aria-hidden="true"></span>Drop it. We'll sort the loot.</div></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toastMsg"></span><button id="toastAction" class="btn quiet" hidden></button></div>
 </body>
 </html>

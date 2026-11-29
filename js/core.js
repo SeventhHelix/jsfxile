@@ -107,6 +107,37 @@ function sanitizeSlots(slots) {
   return out;
 }
 
+function sanitizeTrim(t) {
+  if (!t || typeof t !== "object") return null;
+  const start = Number(t.start);
+  const end = t.end === null || t.end === undefined ? null : Number(t.end);
+  if (!Number.isFinite(start) || start < 0) return null;
+  if (end !== null && (!Number.isFinite(end) || end <= start)) return null;
+  if (start === 0 && end === null) return null;
+  return { start, end };
+}
+
+export function emptyPreset() {
+  return { slots: emptySlots(), trims: emptySlots(), normalize: true, volume: 1 };
+}
+
+export function sanitizePreset(p) {
+  const out = emptyPreset();
+  if (!p || typeof p !== "object") return out;
+  out.slots = sanitizeSlots(p.slots);
+  if (p.trims && typeof p.trims === "object") {
+    for (const s of SLOTS) out.trims[s] = out.slots[s] ? sanitizeTrim(p.trims[s]) : null;
+  }
+  if (typeof p.normalize === "boolean") out.normalize = p.normalize;
+  const v = Number(p.volume);
+  if (p.volume !== undefined && Number.isFinite(v)) out.volume = Math.min(1, Math.max(0, v));
+  return out;
+}
+
+export function clonePreset(p) {
+  return sanitizePreset(JSON.parse(JSON.stringify(p)));
+}
+
 export function emptyState() {
   return { presets: {}, current: null };
 }
@@ -124,7 +155,7 @@ export function parseState(raw) {
   }
   const presets = {};
   for (const [name, p] of Object.entries(data.presets)) {
-    if (typeof name === "string" && name.trim()) presets[name] = { slots: sanitizeSlots(p && p.slots) };
+    if (typeof name === "string" && name.trim()) presets[name] = sanitizePreset(p);
   }
   const current = typeof data.current === "string" && presets[data.current] ? data.current : null;
   return { presets, current };
@@ -133,11 +164,32 @@ export function parseState(raw) {
 export function assignSlot(preset, slot, ref) {
   if (!SLOTS.includes(slot)) throw new Error(`Unknown slot: ${slot}`);
   preset.slots[slot] = sanitizeRef(ref);
+  preset.trims[slot] = null;
 }
 
 export function clearSlot(preset, slot) {
   if (!SLOTS.includes(slot)) throw new Error(`Unknown slot: ${slot}`);
   preset.slots[slot] = null;
+  preset.trims[slot] = null;
+}
+
+// end === null means "to the end of the sound".
+export function setTrim(preset, slot, start, end) {
+  if (!SLOTS.includes(slot)) throw new Error(`Unknown slot: ${slot}`);
+  preset.trims[slot] = sanitizeTrim({ start, end });
+}
+
+// Loudness matching: bring a sound's RMS to a shared target without letting its peak clip.
+export const TARGET_RMS = 0.15;
+export const PEAK_CEILING = 0.97;
+
+export function normalizeGain({ rms, peak }) {
+  if (!(rms > 0) || !(peak > 0)) return 1;
+  return Math.min(TARGET_RMS / rms, PEAK_CEILING / peak);
+}
+
+export function slotGain(preset, level) {
+  return (preset.normalize ? normalizeGain(level) : 1) * preset.volume;
 }
 
 export function filledCount(preset) {
@@ -148,14 +200,16 @@ export function refKey(ref) {
   return `${ref.pack}\u0000${ref.path}`;
 }
 
-// Mirrors the desktop app's save plan: copy mp3s, convert everything else,
-// delete the output file for any empty slot.
+// Mirrors the desktop app's save plan: delete the output file for any empty slot,
+// copy an mp3 untouched when no trim/loudness/volume applies, render everything else.
 export function planSave(preset) {
+  const mixed = preset.normalize || preset.volume !== 1;
   return SLOTS.map((slot) => {
     const ref = preset.slots[slot];
     const dest = `${slot}.mp3`;
     if (!ref) return { slot, kind: "delete", dest };
-    return { slot, kind: extOf(ref.path) === ".mp3" ? "copy" : "convert", source: ref, dest };
+    const untouched = !mixed && !preset.trims[slot] && extOf(ref.path) === ".mp3";
+    return { slot, kind: untouched ? "copy" : "render", source: ref, trim: preset.trims[slot], dest };
   });
 }
 

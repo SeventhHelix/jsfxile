@@ -26,7 +26,11 @@ The slots map to these files, which your loot filter plays with `CustomAlertSoun
 | Very valuable | `6veryvaluable.mp3` |
 | Chancing bases | `7chancing.mp3` |
 
-Non-MP3 sounds are converted to MP3 in the browser. Saving to a folder also removes the file for any empty slot.
+Each slot can be **trimmed** (✂ opens a waveform with start/end handles). **Even out loudness** (on by default) brings every alert to the same loudness without clipping, and **Volume** sets the overall level of the exported files. The ▶ on a slot plays exactly what will be exported.
+
+Sounds are converted to MP3 in the browser. Saving to a folder also removes the file for any empty slot.
+
+Design rules for the UI live in [docs/design-principles.md](docs/design-principles.md).
 
 **Presets** can be exported and imported as JSON to back them up or share them. A preset refers to sounds by pack name and file path, so whoever imports it needs the same pack added.
 

@@ -5,10 +5,13 @@ import * as audio from "./audio.js";
 
 const { SLOTS } = core;
 const $ = (id) => document.getElementById(id);
+const $$ = (sel) => [...document.querySelectorAll(sel)];
 const UI_PACK_KEY = "jsfxile.ui.pack";
 const FOLDER_KEY = "outputDir";
+const GAME_PATH = "Documents\\My Games\\Path of Exile";
 
 const MIME = { ".wav": "audio/wav", ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".flac": "audio/flac", ".m4a": "audio/mp4" };
+const fsSupported = typeof window.showDirectoryPicker === "function";
 
 const ui = {
   state: core.emptyState(),
@@ -20,6 +23,9 @@ const ui = {
   filter: "",
   pathCache: new Map(), // pack -> Set(paths)
   busy: false,
+  trimOpen: null, // slot whose trim editor is open
+  playing: null, // "lib:<path>" or "slot:<slot>"
+  folder: null,
 };
 
 // ---------- helpers ----------
@@ -31,18 +37,22 @@ function el(tag, props = {}, ...children) {
     else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
     else if (v !== undefined && v !== null && v !== false) node.setAttribute(k, v === true ? "" : v);
   }
-  for (const c of children) if (c !== null && c !== undefined) node.append(c);
+  for (const c of children) if (c !== null && c !== undefined && c !== false) node.append(c);
   return node;
 }
 
+const eq = () => el("span", { class: "eq", "aria-hidden": "true" }, el("i"), el("i"), el("i"));
+const soundTitle = (path) => core.baseName(path).replace(/\.[^.]+$/, "");
+const slotLabel = (slot) => core.SLOT_HINTS[slot];
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
 let toastTimer = null;
 function toast(msg, isError = false) {
-  const t = $("toast");
-  t.textContent = msg;
-  t.classList.toggle("error", isError);
-  t.hidden = false;
+  $("toastMsg").textContent = msg;
+  $("toast").classList.toggle("error", isError);
+  $("toast").hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), isError ? 6000 : 3000);
+  toastTimer = setTimeout(() => ($("toast").hidden = true), isError ? 6000 : 3200);
 }
 
 function saveState() {
@@ -61,13 +71,8 @@ function loadState() {
   }
 }
 
-function currentPreset() {
-  return ui.state.current ? ui.state.presets[ui.state.current] : null;
-}
-
-function presetNames() {
-  return Object.keys(ui.state.presets).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-}
+const currentPreset = () => (ui.state.current ? ui.state.presets[ui.state.current] : null);
+const presetNames = () => Object.keys(ui.state.presets).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
 function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
@@ -78,9 +83,7 @@ function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
-function blobFor(path, data) {
-  return new Blob([data], { type: MIME[core.extOf(path)] || "application/octet-stream" });
-}
+const blobFor = (path, data) => new Blob([data], { type: MIME[core.extOf(path)] || "application/octet-stream" });
 
 async function packPaths(pack) {
   if (!ui.pathCache.has(pack)) {
@@ -90,59 +93,127 @@ async function packPaths(pack) {
   return ui.pathCache.get(pack);
 }
 
-async function refExists(ref) {
-  return (await packPaths(ref.pack)).has(ref.path);
+const refExists = async (ref) => (await packPaths(ref.pack)).has(ref.path);
+
+function closeMenus() {
+  for (const d of $$("details.menu[open]")) d.open = false;
 }
 
-async function playRef(ref) {
+// ---------- playback ----------
+
+function markPlaying() {
+  for (const li of $$("#soundList li[data-path]")) li.classList.toggle("playing", ui.playing === `lib:${li.dataset.path}`);
+  for (const li of $$("#slotList .slot")) {
+    const on = ui.playing === `slot:${li.dataset.slot}`;
+    li.classList.toggle("playing", on);
+    const btn = li.querySelector("[data-play]");
+    if (btn) {
+      btn.textContent = on ? "■" : "▶";
+      btn.title = on ? "Stop" : "Play";
+    }
+  }
+}
+
+function stopPlayback() {
+  audio.stop();
+  ui.playing = null;
+  markPlaying();
+}
+
+// The slot's sound as it will be exported: trimmed, loudness-matched, volume applied.
+async function slotBuffer(preset, slot) {
+  const ref = preset.slots[slot];
+  const blob = await db.getSound(ref.pack, ref.path);
+  if (!blob) throw new Error(`missing sound: ${core.baseName(ref.path)}`);
+  const raw = await audio.decode(blob, core.refKey(ref));
+  const trim = preset.trims[slot];
+  const start = trim ? Math.min(trim.start, raw.duration) : 0;
+  const end = trim && trim.end !== null ? Math.min(trim.end, raw.duration) : raw.duration;
+  const gain = core.slotGain(preset, audio.measure(raw, start, end));
+  return audio.render(raw, { start, end, gain });
+}
+
+async function playSlot(slot, restart = false) {
+  const id = `slot:${slot}`;
+  if (ui.playing === id && !restart) return stopPlayback();
+  try {
+    const buffer = await slotBuffer(currentPreset(), slot);
+    ui.playing = id;
+    markPlaying();
+    await audio.playBuffer(buffer, () => {
+      if (ui.playing === id) {
+        ui.playing = null;
+        markPlaying();
+      }
+    });
+  } catch (err) {
+    ui.playing = null;
+    markPlaying();
+    toast(`Couldn't play that slot: ${err.message || err}`, true);
+  }
+}
+
+async function playRef(ref, id) {
+  if (ui.playing === id) return stopPlayback();
   try {
     const blob = await db.getSound(ref.pack, ref.path);
-    if (!blob) return toast("That sound isn't in your library anymore.", true);
-    await audio.play(blob);
+    if (!blob) return toast("That sound went missing. Reassign it.", true);
+    ui.playing = id;
+    markPlaying();
+    await audio.play(blob, () => {
+      if (ui.playing === id) {
+        ui.playing = null;
+        markPlaying();
+      }
+    });
   } catch (err) {
+    ui.playing = null;
+    markPlaying();
     toast(`Couldn't play that sound: ${err.message || err}`, true);
   }
 }
 
-// ---------- storage meter ----------
+// ---------- overall state: steps, cue, stash header ----------
 
-async function refreshStorage() {
-  const box = $("storage");
+function renderChrome() {
+  const preset = currentPreset();
+  const filled = core.filledCount(preset);
+  const step = ui.packs.length === 0 ? 1 : filled === 0 ? 2 : 3;
+  for (const li of $$("#steps li")) {
+    const n = Number(li.dataset.step);
+    li.classList.toggle("now", n === step);
+    li.classList.toggle("done", n < step);
+    if (n === step) li.setAttribute("aria-current", "step");
+    else li.removeAttribute("aria-current");
+  }
+
+  const cue = $("cue");
+  cue.replaceChildren();
+  if (ui.selected) {
+    cue.append("Click a slot or press ", el("b", {}, "1–7"), " to use ", el("b", {}, soundTitle(ui.selected)), ".");
+  } else if (ui.packs.length) {
+    cue.append("Click a sound in your stash to hear it, then click the slot it should play for.");
+  } else {
+    cue.append("Each slot is a loot tier your filter announces. Stock your stash to fill them.");
+  }
+  document.body.classList.toggle("armed", !!ui.selected);
+
   const total = ui.packs.reduce((n, p) => n + (p.size || 0), 0);
-  let text = `${ui.packs.length} pack${ui.packs.length === 1 ? "" : "s"} · ${core.formatBytes(total)}`;
-  try {
-    if (navigator.storage && navigator.storage.estimate) {
-      const est = await navigator.storage.estimate();
-      if (est.quota) text += ` of ~${core.formatBytes(est.quota)} available`;
-    }
-  } catch {
-    /* estimate unsupported */
-  }
-  box.textContent = text;
-}
-
-async function requestPersistence() {
-  try {
-    if (navigator.storage && navigator.storage.persist && !(await navigator.storage.persisted())) {
-      await navigator.storage.persist();
-    }
-  } catch {
-    /* best effort */
-  }
+  $("storage").textContent = ui.packs.length ? `${plural(ui.packs.length, "pack")} · ${core.formatBytes(total)}` : "";
+  $("stashEmpty").hidden = ui.packs.length > 0;
+  $("stashFull").hidden = ui.packs.length === 0;
 }
 
 // ---------- presets ----------
 
 function renderPresets() {
   const sel = $("presetSelect");
-  sel.replaceChildren();
   const names = presetNames();
-  if (names.length === 0) sel.append(el("option", { value: "" }, "No presets yet"));
-  for (const n of names) sel.append(el("option", { value: n, selected: n === ui.state.current }, n));
+  sel.replaceChildren(...names.map((n) => el("option", { value: n, selected: n === ui.state.current }, n)));
+  sel.hidden = names.length === 0;
   const has = !!currentPreset();
   for (const id of ["presetRename", "presetDuplicate", "presetDelete"]) $(id).disabled = !has;
   $("presetExport").disabled = names.length === 0;
-  sel.disabled = names.length === 0;
 }
 
 function selectPreset(name) {
@@ -152,13 +223,13 @@ function selectPreset(name) {
   renderSlots();
 }
 
-function createPreset(name, slots = core.emptySlots()) {
-  ui.state.presets[name] = { slots: { ...slots } };
+function createPreset(name, preset = core.emptyPreset()) {
+  ui.state.presets[name] = core.clonePreset(preset);
   selectPreset(name);
 }
 
-function askNewPreset(defaultName = "") {
-  const input = prompt("Preset name:", defaultName);
+function askPresetName(message, defaultName = "") {
+  const input = prompt(message, defaultName);
   if (input === null) return null;
   const res = core.validatePresetName(input, presetNames());
   if (!res.ok) {
@@ -169,16 +240,14 @@ function askNewPreset(defaultName = "") {
 }
 
 function ensurePreset() {
-  if (currentPreset()) return currentPreset();
-  createPreset(core.uniqueName("My preset", presetNames()));
-  toast(`Created preset "${ui.state.current}".`);
+  if (!currentPreset()) createPreset(core.uniqueName("My preset", presetNames()));
   return currentPreset();
 }
 
-function wirePresetBar() {
+function wirePresets() {
   $("presetSelect").addEventListener("change", (e) => selectPreset(e.target.value));
   $("presetNew").addEventListener("click", () => {
-    const name = askNewPreset();
+    const name = askPresetName("Name your new preset:");
     if (name) createPreset(name);
   });
   $("presetRename").addEventListener("click", () => {
@@ -195,18 +264,17 @@ function wirePresetBar() {
   $("presetDuplicate").addEventListener("click", () => {
     const p = currentPreset();
     if (!p) return;
-    const name = askNewPreset(core.uniqueName(`${ui.state.current} copy`, presetNames()));
-    if (name) createPreset(name, p.slots);
+    const name = askPresetName("Name the copy:", core.uniqueName(`${ui.state.current} copy`, presetNames()));
+    if (name) createPreset(name, p);
   });
   $("presetDelete").addEventListener("click", () => {
     const name = ui.state.current;
-    if (!name || !confirm(`Delete preset "${name}"? Your sound packs are not affected.`)) return;
+    if (!name || !confirm(`Delete preset "${name}"? Your stash is not affected.`)) return;
     delete ui.state.presets[name];
     selectPreset(presetNames()[0] || null);
   });
   $("presetExport").addEventListener("click", () => {
-    const json = core.exportPresetsJson(ui.state.presets);
-    downloadBlob(new Blob([json], { type: "application/json" }), "jsfxile-presets.json");
+    downloadBlob(new Blob([core.exportPresetsJson(ui.state.presets)], { type: "application/json" }), "jsfxile-presets.json");
   });
   $("presetImport").addEventListener("click", () => $("presetImportInput").click());
   $("presetImportInput").addEventListener("change", async (e) => {
@@ -215,16 +283,14 @@ function wirePresetBar() {
     if (!file) return;
     const { presets, error } = core.parseImportedPresets(await file.text());
     if (error) return toast(error, true);
-    let added = 0;
     let last = null;
     for (const [name, p] of Object.entries(presets)) {
-      const finalName = core.uniqueName(name, presetNames());
-      ui.state.presets[finalName] = p;
-      last = finalName;
-      added += 1;
+      last = core.uniqueName(name, presetNames());
+      ui.state.presets[last] = p;
     }
     if (last) selectPreset(last);
-    toast(added ? `Imported ${added} preset${added === 1 ? "" : "s"}. Add the same sound packs to hear them.` : "No presets in that file.");
+    const n = Object.keys(presets).length;
+    toast(n ? `Imported ${plural(n, "preset")}. Add the same sound packs to hear them.` : "No presets in that file.");
   });
 }
 
@@ -232,88 +298,215 @@ function wirePresetBar() {
 
 let slotRenderToken = 0;
 
-async function renderSlots() {
+async function renderSlots(dropped = null) {
   const token = ++slotRenderToken;
-  const list = $("slotList");
   const preset = currentPreset();
   const rows = await Promise.all(
     SLOTS.map(async (slot, i) => {
       const ref = preset ? preset.slots[slot] : null;
-      const missing = ref ? !(await refExists(ref)) : false;
-      return { slot, i, ref, missing };
+      return { slot, i, ref, missing: ref ? !(await refExists(ref)) : false };
     })
   );
   if (token !== slotRenderToken) return;
-  list.replaceChildren(
-    ...rows.map(({ slot, i, ref, missing }) => {
-      const assigned = ref
-        ? el(
-            "div",
-            { class: "assigned", title: `${ref.pack} / ${ref.path}` },
-            el("span", { class: "file" }, core.baseName(ref.path) + (missing ? " (missing)" : "")),
-            el("span", { class: "pack" }, ref.pack)
-          )
-        : el("div", { class: "assigned" }, el("span", { class: "none" }, "empty"));
-      const li = el(
-        "li",
-        { class: `slot${ref ? " filled" : ""}${missing ? " missing" : ""}`, "data-slot": slot },
-        el("span", { class: "chip", "aria-hidden": "true" }),
-        el("div", { class: "slotname" }, slot, el("small", {}, `${i + 1} · ${core.SLOT_HINTS[slot]}`)),
-        assigned,
+
+  $("slotList").replaceChildren(...rows.map((row) => slotRow(row, dropped)));
+  markPlaying();
+  renderChrome();
+  renderSend();
+}
+
+function slotRow({ slot, i, ref, missing }, dropped) {
+  const preset = currentPreset();
+  const trim = ref ? preset.trims[slot] : null;
+  const sound = ref
+    ? el(
+        "div",
+        { class: "sound" },
+        eq(),
         el(
           "div",
-          { class: "btnrow" },
-          el("button", { title: "Assign the selected sound", "aria-label": `Assign selected sound to ${slot}`, onclick: () => assignSelected(slot) }, "Assign"),
-          el("button", { title: "Play", "aria-label": `Play ${slot}`, disabled: !ref || missing, onclick: () => ref && playRef(ref) }, "▶"),
-          el("button", { title: "Clear", "aria-label": `Clear ${slot}`, disabled: !ref, onclick: () => clearSlotUi(slot) }, "✕")
+          { style: "min-width:0" },
+          el("span", { class: "file" }, soundTitle(ref.path) + (missing ? " (missing)" : "")),
+          el("span", { class: "from" }, ref.pack, trim ? el("span", { class: "trimmed" }, ` · trimmed ${fmtTrim(trim)}`) : null)
         )
-      );
-      li.addEventListener("dragover", (e) => {
-        if (e.dataTransfer.types.includes("application/x-jsfxile-sound")) {
+      )
+    : el("div", { class: "sound" }, el("span", { class: "silent" }, "Silent drop"));
+  sound.append(el("span", { class: "target" }, `Use ${ui.selected ? soundTitle(ui.selected) : ""} here`));
+
+  const acts = el("div", { class: "acts" });
+  if (ref && !missing) {
+    acts.append(el("button", { class: "btn", "data-play": "", title: "Play", "aria-label": `Play ${slotLabel(slot)}`, onclick: (e) => { e.stopPropagation(); playSlot(slot); } }, "▶"));
+    acts.append(
+      el("button", {
+        class: `btn${ui.trimOpen === slot ? " on" : ""}`,
+        title: "Trim",
+        "aria-label": `Trim ${slotLabel(slot)}`,
+        "aria-expanded": ui.trimOpen === slot ? "true" : "false",
+        onclick: (e) => {
+          e.stopPropagation();
+          ui.trimOpen = ui.trimOpen === slot ? null : slot;
+          renderSlots();
+        },
+      }, "✂")
+    );
+  }
+  if (ref) {
+    acts.append(el("button", { class: "btn", title: "Clear", "aria-label": `Clear ${slotLabel(slot)}`, onclick: (e) => { e.stopPropagation(); clearSlotUi(slot); } }, "✕"));
+  }
+
+  const li = el(
+    "li",
+    {
+      class: `slot t${i + 1}${ref ? " filled" : ""}${missing ? " missing" : ""}${dropped === slot ? " dropped" : ""}`,
+      "data-slot": slot,
+      tabindex: "0",
+      title: ui.selected ? `Use ${soundTitle(ui.selected)} for ${slotLabel(slot)}` : ref ? `${ref.pack} / ${ref.path}` : "",
+      onclick: () => ui.selected && assignSelected(slot),
+      onkeydown: (e) => {
+        if ((e.key === "Enter" || e.key === " ") && e.target === li && ui.selected) {
           e.preventDefault();
-          li.classList.add("dragover");
+          assignSelected(slot);
         }
-      });
-      li.addEventListener("dragleave", () => li.classList.remove("dragover"));
-      li.addEventListener("drop", (e) => {
-        const data = e.dataTransfer.getData("application/x-jsfxile-sound");
-        li.classList.remove("dragover");
-        if (!data) return;
-        e.preventDefault();
-        e.stopPropagation();
-        assignRef(slot, JSON.parse(data));
-      });
-      return li;
-    })
+      },
+    },
+    el("kbd", { class: "key", title: `Press ${i + 1} to assign the selected sound` }, String(i + 1)),
+    el("div", { class: "label" }, el("span", { class: "tier" }, slotLabel(slot)), el("span", { class: "code" }, `${slot}.mp3`)),
+    sound,
+    acts,
+    ref && !missing && ui.trimOpen === slot ? trimmer(slot) : null
   );
-  const filled = core.filledCount(preset);
-  $("progress").textContent = preset ? `${filled} / ${SLOTS.length} slots filled` : "Create or pick a preset";
-  const canSave = !!preset && !ui.busy;
-  $("saveFolder").disabled = !canSave;
-  $("downloadZip").disabled = !canSave || filled === 0;
+
+  li.addEventListener("dragover", (e) => {
+    if (e.dataTransfer.types.includes("application/x-jsfxile-sound")) {
+      e.preventDefault();
+      li.classList.add("dragover");
+    }
+  });
+  li.addEventListener("dragleave", () => li.classList.remove("dragover"));
+  li.addEventListener("drop", (e) => {
+    const data = e.dataTransfer.getData("application/x-jsfxile-sound");
+    li.classList.remove("dragover");
+    if (!data) return;
+    e.preventDefault();
+    e.stopPropagation();
+    assignRef(slot, JSON.parse(data));
+  });
+  return li;
+}
+
+const fmtSec = (s) => `${s.toFixed(2)}s`;
+const fmtTrim = (t) => `${fmtSec(t.start)}–${t.end === null ? "end" : fmtSec(t.end)}`;
+
+// Inline trim editor: waveform with two handles. Changes save as you drag and preview on release.
+function trimmer(slot) {
+  const preset = currentPreset();
+  const ref = preset.slots[slot];
+  const box = el("div", { class: "trimmer", onclick: (e) => e.stopPropagation(), onkeydown: (e) => e.stopPropagation() });
+  const canvas = el("canvas", { class: "wave", height: "56", "aria-hidden": "true" });
+  const startIn = el("input", { type: "range", min: "0", step: "0.01", "aria-label": "Trim start (seconds)" });
+  const endIn = el("input", { type: "range", min: "0", step: "0.01", "aria-label": "Trim end (seconds)" });
+  const readout = el("span", { class: "readout" });
+  const reset = el("button", { class: "btn quiet" }, "Reset");
+  const done = el("button", { class: "btn quiet" }, "Done");
+  box.append(
+    el("div", { class: "wavebox" }, canvas, startIn, endIn),
+    el("div", { class: "trimbar" }, readout, el("span", { class: "grow" }), reset, done)
+  );
+
+  (async () => {
+    const blob = await db.getSound(ref.pack, ref.path);
+    if (!blob) return;
+    const raw = await audio.decode(blob, core.refKey(ref));
+    const dur = raw.duration;
+    const bars = audio.peaks(raw, 120);
+    const max = Math.max(...bars, 0.0001);
+    for (const input of [startIn, endIn]) input.max = dur.toFixed(2);
+    const t = preset.trims[slot];
+    startIn.value = t ? t.start : 0;
+    endIn.value = t && t.end !== null ? t.end : dur;
+
+    const draw = () => {
+      const w = (canvas.width = canvas.clientWidth * devicePixelRatio);
+      const h = (canvas.height = 56 * devicePixelRatio);
+      const g = canvas.getContext("2d");
+      const tierColor = getComputedStyle(box).getPropertyValue("--tier").trim() || "#c8a25a";
+      const s = Number(startIn.value) / dur;
+      const e = Number(endIn.value) / dur;
+      const bw = w / bars.length;
+      g.clearRect(0, 0, w, h);
+      bars.forEach((v, idx) => {
+        const x = idx * bw;
+        const pos = (idx + 0.5) / bars.length;
+        const bh = Math.max(2 * devicePixelRatio, (v / max) * (h - 4));
+        g.globalAlpha = pos >= s && pos <= e ? 1 : 0.22;
+        g.fillStyle = tierColor;
+        g.fillRect(x + bw * 0.15, (h - bh) / 2, bw * 0.7, bh);
+      });
+      g.globalAlpha = 1;
+    };
+
+    const update = () => {
+      let s = Number(startIn.value);
+      let e = Number(endIn.value);
+      if (e - s < 0.02) {
+        if (document.activeElement === startIn) s = Math.max(0, e - 0.02);
+        else e = Math.min(dur, s + 0.02);
+        startIn.value = s;
+        endIn.value = e;
+      }
+      readout.textContent = `${fmtSec(s)} – ${fmtSec(e)}  ·  ${fmtSec(e - s)}`;
+      core.setTrim(preset, slot, s, e >= dur - 0.005 ? null : e);
+      draw();
+    };
+    const commit = () => {
+      saveState();
+      playSlot(slot, true);
+    };
+    for (const input of [startIn, endIn]) {
+      input.addEventListener("input", update);
+      input.addEventListener("change", commit);
+    }
+    reset.addEventListener("click", () => {
+      startIn.value = 0;
+      endIn.value = dur;
+      update();
+      saveState();
+    });
+    done.addEventListener("click", () => {
+      ui.trimOpen = null;
+      saveState();
+      renderSlots();
+    });
+    update();
+    requestAnimationFrame(draw);
+  })().catch((err) => toast(`Couldn't load that sound: ${err.message || err}`, true));
+
+  return box;
 }
 
 function assignRef(slot, ref) {
-  const preset = ensurePreset();
-  core.assignSlot(preset, slot, ref);
+  if (ui.trimOpen === slot) ui.trimOpen = null;
+  core.assignSlot(ensurePreset(), slot, ref);
   saveState();
-  renderSlots();
+  renderSlots(slot);
+  toast(`${slotLabel(slot)} now plays ${soundTitle(ref.path)}.`);
 }
 
 function assignSelected(slot) {
-  if (!ui.selected || !ui.pack) return toast("Pick a sound from the library first.");
+  if (!ui.selected || !ui.pack) return toast("Pick a sound from your stash first.");
   assignRef(slot, { pack: ui.pack, path: ui.selected });
 }
 
 function clearSlotUi(slot) {
   const preset = currentPreset();
   if (!preset) return;
+  if (ui.playing === `slot:${slot}`) stopPlayback();
   core.clearSlot(preset, slot);
   saveState();
   renderSlots();
 }
 
-// ---------- library ----------
+// ---------- stash ----------
 
 async function refreshPacks(selectName) {
   ui.packs = await db.listPacks();
@@ -321,7 +514,6 @@ async function refreshPacks(selectName) {
   let pick = selectName || ui.pack || localStorage.getItem(UI_PACK_KEY);
   if (!ui.packs.some((p) => p.name === pick)) pick = ui.packs[0] ? ui.packs[0].name : null;
   await selectPack(pick);
-  refreshStorage();
 }
 
 async function selectPack(name) {
@@ -333,36 +525,19 @@ async function selectPack(name) {
     /* ignore */
   }
   ui.sounds = name ? [...(await packPaths(name))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : [];
-  renderPackSelect();
+  $("packSelect").replaceChildren(
+    ...ui.packs.map((p) => el("option", { value: p.name, selected: p.name === ui.pack }, `${p.name}  (${p.count})`))
+  );
   renderSounds();
   renderSlots();
-}
-
-function renderPackSelect() {
-  const sel = $("packSelect");
-  sel.replaceChildren();
-  if (ui.packs.length === 0) sel.append(el("option", { value: "" }, "No sound packs yet"));
-  for (const p of ui.packs) {
-    sel.append(el("option", { value: p.name, selected: p.name === ui.pack }, `${p.name} (${p.count})`));
-  }
-  const has = !!ui.pack;
-  sel.disabled = !has;
-  $("packRename").disabled = !has;
-  $("packDelete").disabled = !has;
 }
 
 function renderSounds() {
   const list = $("soundList");
   const q = ui.filter.trim().toLowerCase();
   ui.visible = q ? ui.sounds.filter((p) => p.toLowerCase().includes(q)) : ui.sounds;
-  if (!ui.pack) {
-    list.replaceChildren(
-      el("li", { class: "empty" }, "Drop a sound pack zip anywhere on this page, or use Add zip / Add folder. Search above to find packs.")
-    );
-    return;
-  }
   if (ui.visible.length === 0) {
-    list.replaceChildren(el("li", { class: "empty" }, "No sounds match that filter."));
+    list.replaceChildren(el("li", { class: "none" }, q ? "Nothing in this pack matches that." : "This pack has no sounds."));
     return;
   }
   list.replaceChildren(
@@ -371,58 +546,67 @@ function renderSounds() {
       const li = el(
         "li",
         { class: path === ui.selected ? "selected" : "", "data-path": path, draggable: "true", title: path },
-        slash >= 0 ? el("span", { class: "dir" }, path.slice(0, slash + 1)) : null,
-        el("span", {}, path.slice(slash + 1).replace(/\.[^.]+$/, "")),
+        eq(),
+        el("span", {}, slash >= 0 ? el("span", { class: "dir" }, path.slice(0, slash + 1)) : null, soundTitle(path)),
         el("span", { class: "ext" }, core.extOf(path).slice(1))
       );
       li.addEventListener("click", () => selectSound(path, true));
       li.addEventListener("dragstart", (e) => {
+        selectSound(path, false);
         e.dataTransfer.setData("application/x-jsfxile-sound", JSON.stringify({ pack: ui.pack, path }));
         e.dataTransfer.effectAllowed = "copy";
       });
       return li;
     })
   );
+  markPlaying();
 }
 
 function selectSound(path, playIt) {
+  const changed = ui.selected !== path;
   ui.selected = path;
-  for (const li of $("soundList").querySelectorAll("li[data-path]")) {
+  for (const li of $$("#soundList li[data-path]")) {
     const on = li.dataset.path === path;
     li.classList.toggle("selected", on);
     if (on) li.scrollIntoView({ block: "nearest" });
   }
-  if (playIt) playRef({ pack: ui.pack, path });
+  if (playIt) playRef({ pack: ui.pack, path }, `lib:${path}`);
+  if (changed) renderSlots();
 }
 
-function wireLibrary() {
+function openSearch(form) {
+  const q = form.querySelector("input").value.trim();
+  window.open(q ? core.spritersSearchUrl(q) : "https://sounds.spriters-resource.com/", "_blank", "noopener");
+}
+
+function wireStash() {
   $("packSelect").addEventListener("change", (e) => selectPack(e.target.value));
   $("soundFilter").addEventListener("input", (e) => {
     ui.filter = e.target.value;
     renderSounds();
   });
   $("soundList").addEventListener("keydown", (e) => {
-    if (!ui.visible.length) return;
+    if (!ui.visible.length || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
+    e.preventDefault();
     const idx = ui.visible.indexOf(ui.selected);
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      const next = e.key === "ArrowDown" ? Math.min(ui.visible.length - 1, idx + 1) : Math.max(0, idx - 1);
-      selectSound(ui.visible[next], true);
-    } else if (e.key === " " || e.key === "Enter") {
-      e.preventDefault();
-      if (ui.selected) playRef({ pack: ui.pack, path: ui.selected });
-    } else if (/^[1-7]$/.test(e.key)) {
-      e.preventDefault();
-      const slot = SLOTS[Number(e.key) - 1];
-      assignSelected(slot);
-      if (ui.selected) toast(`Assigned to ${slot}`);
-    }
+    const next = e.key === "ArrowDown" ? Math.min(ui.visible.length - 1, idx + 1) : Math.max(0, idx - 1);
+    selectSound(ui.visible[next], true);
   });
 
+  for (const b of $$('[data-act="addZip"]')) b.addEventListener("click", () => { closeMenus(); $("zipInput").click(); });
+  for (const b of $$('[data-act="addFolder"]')) b.addEventListener("click", () => { closeMenus(); $("folderInput").click(); });
+  for (const f of [$("findForm"), $("findFormEmpty")]) {
+    f.addEventListener("submit", (e) => {
+      e.preventDefault();
+      openSearch(f);
+    });
+  }
+
   $("packRename").addEventListener("click", async () => {
+    closeMenus();
     const old = ui.pack;
     if (!old) return;
-    const input = prompt("Rename sound pack to:", old);
+    const input = prompt("Rename this pack to:", old);
     const name = input && input.trim();
     if (!name || name === old) return;
     if (ui.packs.some((p) => p.name === name)) return toast(`A pack named "${name}" already exists.`, true);
@@ -435,18 +619,18 @@ function wireLibrary() {
   });
 
   $("packDelete").addEventListener("click", async () => {
+    closeMenus();
     const name = ui.pack;
     if (!name) return;
-    const used = Object.entries(ui.state.presets).filter(([, p]) => SLOTS.some((s) => p.slots[s] && p.slots[s].pack === name));
-    const note = used.length ? `\n\n${used.length} preset(s) use sounds from it. Those slots will show as missing until you add the pack again.` : "";
-    if (!confirm(`Remove "${name}" from this browser?${note}`)) return;
+    const used = Object.values(ui.state.presets).filter((p) => SLOTS.some((s) => p.slots[s] && p.slots[s].pack === name)).length;
+    const note = used ? `\n\n${plural(used, "preset")} use sounds from it. Those slots will show as missing until you add the pack again.` : "";
+    if (!confirm(`Remove "${name}" from your stash?${note}`)) return;
+    stopPlayback();
     await db.deletePack(name);
     await refreshPacks();
     toast(`Removed "${name}".`);
   });
 
-  $("addZip").addEventListener("click", () => $("zipInput").click());
-  $("addFolder").addEventListener("click", () => $("folderInput").click());
   $("zipInput").addEventListener("change", async (e) => {
     const files = [...e.target.files];
     e.target.value = "";
@@ -456,13 +640,6 @@ function wireLibrary() {
     const files = [...e.target.files].map((f) => ({ path: f.webkitRelativePath || f.name, file: f }));
     e.target.value = "";
     await importFileList(files, "Folder");
-  });
-
-  $("findForm").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const q = $("findInput").value.trim();
-    const url = q ? core.spritersSearchUrl(q) : "https://sounds.spriters-resource.com/";
-    window.open(url, "_blank", "noopener");
   });
 }
 
@@ -474,7 +651,7 @@ function unzipAsync(bytes) {
   });
 }
 
-async function choosePackName(suggested) {
+function choosePackName(suggested) {
   const existing = ui.packs.map((p) => p.name);
   if (!existing.includes(suggested)) return { name: suggested, replace: false };
   if (confirm(`You already have a pack named "${suggested}".\n\nOK = replace it\nCancel = keep both`)) {
@@ -484,56 +661,54 @@ async function choosePackName(suggested) {
 }
 
 async function storePack(suggestedName, rawFiles) {
-  // rawFiles: [{path, blob}] with original paths
   const { entries, topFolder } = core.normalizeEntries(rawFiles.map((f) => f.path));
-  if (entries.length === 0) {
-    toast(`No sound files found in "${suggestedName}".`, true);
-    return;
-  }
+  if (entries.length === 0) return toast(`No sound files in "${suggestedName}".`, true);
   const byOriginal = new Map(rawFiles.map((f) => [f.path.replace(/\\/g, "/").replace(/^\/+/, ""), f.blob]));
   const files = entries.map((e) => ({ path: e.path, blob: byOriginal.get(e.original) }));
-  const { name, replace } = await choosePackName(core.packNameFrom(suggestedName, topFolder));
+  const { name, replace } = choosePackName(core.packNameFrom(suggestedName, topFolder));
   if (replace) await db.deletePack(name);
   await db.savePack(name, files);
-  await requestPersistence();
+  requestPersistence();
   await refreshPacks(name);
-  toast(`Added "${name}" with ${files.length} sound${files.length === 1 ? "" : "s"}.`);
+  toast(`Stashed "${name}": ${plural(files.length, "sound")}.`);
+}
+
+async function requestPersistence() {
+  try {
+    if (navigator.storage && navigator.storage.persist && !(await navigator.storage.persisted())) await navigator.storage.persist();
+  } catch {
+    /* best effort */
+  }
 }
 
 async function withBusy(label, fn) {
-  setBusy(true, label);
+  ui.busy = true;
+  document.body.style.cursor = "progress";
+  if (label) toast(label);
+  renderSend();
   try {
     await fn();
   } catch (err) {
     console.error(err);
     toast(err && err.name === "QuotaExceededError" ? "Browser storage is full. Remove a pack and try again." : `Something went wrong: ${err.message || err}`, true);
   } finally {
-    setBusy(false);
+    ui.busy = false;
+    document.body.style.cursor = "";
+    renderSend();
   }
 }
 
-function setBusy(on, label) {
-  ui.busy = on;
-  document.body.style.cursor = on ? "progress" : "";
-  if (on && label) toast(label);
-  renderSlots();
-}
-
 async function importZip(file) {
-  await withBusy(`Reading ${file.name}…`, async () => {
+  await withBusy(`Opening ${file.name}…`, async () => {
     const out = await unzipAsync(new Uint8Array(await file.arrayBuffer()));
-    const raw = Object.entries(out).map(([path, data]) => ({ path, blob: blobFor(path, data) }));
-    await storePack(file.name, raw);
+    await storePack(file.name, Object.entries(out).map(([path, data]) => ({ path, blob: blobFor(path, data) })));
   });
 }
 
-// files: [{path, file}]
 async function importFileList(files, fallbackName) {
   const audioFiles = files.filter((f) => core.isAudioFile(f.path));
   if (audioFiles.length === 0) return toast("No sound files found there.", true);
-  await withBusy("Adding sounds…", async () => {
-    await storePack(fallbackName, audioFiles.map((f) => ({ path: f.path, blob: blobFor(f.path, f.file) })));
-  });
+  await withBusy("Adding sounds…", () => storePack(fallbackName, audioFiles.map((f) => ({ path: f.path, blob: blobFor(f.path, f.file) }))));
 }
 
 function readEntryFiles(entry, prefix = "") {
@@ -599,111 +774,166 @@ function wireDrop() {
   });
 }
 
-// ---------- saving ----------
+// ---------- sending to the game ----------
+
+function renderSend() {
+  const preset = currentPreset();
+  const filled = core.filledCount(preset);
+  const ready = filled > 0 && !ui.busy;
+  const save = $("saveFolder");
+  const zip = $("downloadZip");
+  save.hidden = !fsSupported;
+  zip.classList.toggle("primary", !fsSupported);
+  save.disabled = !ready;
+  zip.disabled = !ready;
+  $("normalize").checked = preset ? preset.normalize : true;
+  $("volume").value = Math.round((preset ? preset.volume : 1) * 100);
+  $("volumeOut").textContent = `${$("volume").value}%`;
+  $("mix").hidden = filled === 0;
+
+  let note;
+  if (filled === 0) note = "Fill at least one slot first.";
+  else if (fsSupported && ui.folder) note = `Saves ${plural(filled, "sound")} into “${ui.folder.name}” and clears the files for empty slots.`;
+  else if (fsSupported) note = "The first save asks you to pick your game folder. After that it's one click.";
+  else note = "Extract the zip into your game folder. (Chrome and Edge can save there directly.)";
+  $("sendNote").textContent = note;
+}
 
 function logLines(lines) {
   $("log").replaceChildren(...lines.map(([ok, text]) => el("li", { class: ok ? "ok" : "fail" }, `${ok ? "✓" : "✗"} ${text}`)));
 }
 
 async function renderSlotAudio(action) {
-  const blob = await db.getSound(action.source.pack, action.source.path);
-  if (!blob) throw new Error(`missing sound: ${core.baseName(action.source.path)}`);
-  return action.kind === "copy" ? blob : audio.toMp3(blob);
+  if (action.kind === "copy") {
+    const blob = await db.getSound(action.source.pack, action.source.path);
+    if (!blob) throw new Error(`missing sound: ${core.baseName(action.source.path)}`);
+    return blob;
+  }
+  return audio.encodeMp3(await slotBuffer(currentPreset(), action.slot));
 }
 
-const fsSupported = typeof window.showDirectoryPicker === "function";
-
-async function getFolder(forcePick) {
-  let handle = forcePick ? null : await db.kvGet(FOLDER_KEY).catch(() => null);
-  if (handle) {
-    const perm = await handle.requestPermission({ mode: "readwrite" });
-    if (perm !== "granted") handle = null;
-  }
+async function getFolder() {
+  let handle = ui.folder;
+  if (handle && (await handle.requestPermission({ mode: "readwrite" })) !== "granted") handle = null;
   if (!handle) {
     handle = await window.showDirectoryPicker({ id: "poe-sounds", mode: "readwrite", startIn: "documents" });
     await db.kvSet(FOLDER_KEY, handle);
   }
-  renderFolderHint(handle);
+  ui.folder = handle;
   return handle;
 }
 
-function renderFolderHint(handle) {
-  if (!fsSupported) {
-    $("folderHint").textContent = "This browser can't write to folders. Use Download zip and extract it into your game folder (Chrome and Edge can save directly).";
-    $("saveFolder").hidden = true;
-    return;
-  }
-  $("changeFolder").hidden = !handle;
-  $("folderHint").textContent = handle ? `Saving to folder: ${handle.name}` : "The first save asks you to pick your Path of Exile folder.";
-}
-
-async function saveToFolder(forcePick = false) {
+async function saveToFolder() {
   const preset = currentPreset();
   if (!preset) return;
   let dir;
   try {
-    dir = await getFolder(forcePick);
+    dir = await getFolder();
   } catch (err) {
     if (err && err.name === "AbortError") return;
     return toast(`Couldn't open that folder: ${err.message || err}`, true);
   }
   await withBusy(`Saving "${ui.state.current}"…`, async () => {
     const lines = [];
+    let written = 0;
     for (const action of core.planSave(preset)) {
+      const name = slotLabel(action.slot);
       try {
         if (action.kind === "delete") {
           try {
             await dir.removeEntry(action.dest);
-            lines.push([true, `${action.slot}: removed old file`]);
+            lines.push([true, `${name}: old sound cleared`]);
           } catch (err) {
             if (err.name !== "NotFoundError") throw err;
           }
           continue;
         }
         const blob = await renderSlotAudio(action);
-        const fh = await dir.getFileHandle(action.dest, { create: true });
-        const w = await fh.createWritable();
+        const w = await (await dir.getFileHandle(action.dest, { create: true })).createWritable();
         await w.write(blob);
         await w.close();
-        lines.push([true, `${action.slot}: saved`]);
+        written += 1;
+        lines.push([true, `${name}: saved`]);
       } catch (err) {
-        lines.push([false, `${action.slot}: ${err.message || err}`]);
+        lines.push([false, `${name}: ${err.message || err}`]);
       }
     }
-    logLines(lines.length ? lines : [[true, "Nothing to save"]]);
+    logLines(lines);
     const failed = lines.filter(([ok]) => !ok).length;
-    toast(failed ? `Saved with ${failed} problem${failed === 1 ? "" : "s"}. See the list under Save.` : `Saved to ${dir.name}.`, failed > 0);
+    toast(failed ? `${written} saved, ${failed} failed. See the list below.` : `${plural(written, "sound")} written. Go map.`, failed > 0);
   });
 }
 
 async function downloadZip() {
   const preset = currentPreset();
   if (!preset) return;
-  await withBusy("Building zip…", async () => {
+  await withBusy("Packing your zip…", async () => {
     const files = {};
     const lines = [];
     for (const action of core.planSave(preset)) {
       if (action.kind === "delete") continue;
       try {
-        const blob = await renderSlotAudio(action);
-        files[action.dest] = [new Uint8Array(await blob.arrayBuffer()), { level: 0 }];
-        lines.push([true, `${action.slot}: added`]);
+        files[action.dest] = [new Uint8Array(await (await renderSlotAudio(action)).arrayBuffer()), { level: 0 }];
       } catch (err) {
-        lines.push([false, `${action.slot}: ${err.message || err}`]);
+        lines.push([false, `${slotLabel(action.slot)}: ${err.message || err}`]);
       }
     }
     logLines(lines);
     if (Object.keys(files).length === 0) return toast("No sounds could be exported.", true);
     const safe = ui.state.current.replace(/[^\w.-]+/g, "_");
     downloadBlob(new Blob([zipSync(files)], { type: "application/zip" }), `jsfxile-${safe}.zip`);
-    toast(`Downloaded jsfxile-${safe}.zip. Extract it into your Path of Exile folder.`);
+    toast(`Downloaded jsfxile-${safe}.zip. Extract it into your game folder.`);
   });
 }
 
-function wireSave() {
-  $("saveFolder").addEventListener("click", () => saveToFolder(false));
-  $("changeFolder").addEventListener("click", () => saveToFolder(true));
+function wireSend() {
+  $("saveFolder").addEventListener("click", saveToFolder);
   $("downloadZip").addEventListener("click", downloadZip);
+  $("gamePath").textContent = GAME_PATH;
+  $("normalize").addEventListener("change", (e) => {
+    const p = currentPreset();
+    if (!p) return;
+    p.normalize = e.target.checked;
+    saveState();
+  });
+  $("volume").addEventListener("input", (e) => {
+    const p = currentPreset();
+    if (!p) return;
+    p.volume = Number(e.target.value) / 100;
+    $("volumeOut").textContent = `${e.target.value}%`;
+  });
+  $("volume").addEventListener("change", saveState);
+  $("copyPath").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(GAME_PATH);
+      toast("Folder path copied.");
+    } catch {
+      toast("Couldn't copy. Select the path and copy it by hand.", true);
+    }
+  });
+}
+
+// ---------- global keys & menus ----------
+
+function wireGlobal() {
+  document.addEventListener("keydown", (e) => {
+    const typing = e.target.closest("input, select, textarea");
+    if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^[1-7]$/.test(e.key) && ui.selected) {
+      e.preventDefault();
+      assignSelected(SLOTS[Number(e.key) - 1]);
+    } else if (e.key === "Escape") {
+      stopPlayback();
+      closeMenus();
+    } else if (e.key === " " && e.target.closest("#soundList") && ui.selected) {
+      e.preventDefault();
+      playRef({ pack: ui.pack, path: ui.selected }, `lib:${ui.selected}`);
+    }
+  });
+  document.addEventListener("click", (e) => {
+    for (const d of $$("details.menu[open]")) if (!d.contains(e.target)) d.open = false;
+  });
+  for (const btn of $$(".menupanel button")) btn.addEventListener("click", closeMenus);
 }
 
 // ---------- boot ----------
@@ -711,18 +941,19 @@ function wireSave() {
 async function boot() {
   loadState();
   if (!currentPreset() && presetNames().length) ui.state.current = presetNames()[0];
-  wirePresetBar();
-  wireLibrary();
+  wirePresets();
+  wireStash();
   wireDrop();
-  wireSave();
+  wireSend();
+  wireGlobal();
   renderPresets();
-  renderFolderHint(fsSupported ? await db.kvGet(FOLDER_KEY).catch(() => null) : null);
+  if (fsSupported) ui.folder = await db.kvGet(FOLDER_KEY).catch(() => null);
   try {
     await refreshPacks();
   } catch (err) {
     console.error(err);
     toast("This browser blocked storage (private window?). Sound packs can't be saved here.", true);
-    renderSounds();
+    renderChrome();
     renderSlots();
   }
 }
