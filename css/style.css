@@ -414,6 +414,12 @@ input::placeholder { color: var(--muted); opacity: .8; }
 
 .simbar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .simbar .btn { height: 34px; }
+.simlabel { font-family: var(--display); font-size: 12px; letter-spacing: .06em; color: var(--muted); margin-right: 4px; font-style: italic; }
+/* Loot reads like a currency drop label; Valuable loot like the top tier. */
+#simLoot { color: var(--t2); border-color: color-mix(in srgb, var(--t2) 60%, transparent); background: color-mix(in srgb, var(--t2) 8%, transparent); font-weight: 700; }
+#simLoot:hover:not(:disabled) { border-color: var(--t2); color: var(--t2); background: color-mix(in srgb, var(--t2) 16%, transparent); }
+#simValuable { color: var(--t6-text); background: var(--t6-fill); border-color: var(--t6); font-weight: 700; }
+#simValuable:hover:not(:disabled) { color: var(--t6-text); border-color: var(--t6); filter: brightness(1.15); }
 .btn.cog { width: 34px; padding: 0; font-size: 18px; }
 .btn.cog.on { color: var(--brass-hi); }
 

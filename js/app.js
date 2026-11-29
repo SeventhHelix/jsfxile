@@ -1,7 +1,7 @@
 import { unzip, zipSync } from "https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js";
-import * as core from "./core.js?v=6";
-import * as db from "./db.js?v=6";
-import * as audio from "./audio.js?v=6";
+import * as core from "./core.js?v=8";
+import * as db from "./db.js?v=8";
+import * as audio from "./audio.js?v=8";
 
 const $ = (id) => document.getElementById(id);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -750,8 +750,7 @@ function wireStash() {
     if (!(await confirmBox(`Remove "${name}"?${note}`, "Remove", true))) return;
     stopPlayback();
     // Keep the pack's files in memory so Undo can put them back.
-    const paths = await db.listSoundPaths(name);
-    const files = await Promise.all(paths.map(async (path) => ({ path, blob: await db.getSound(name, path) })));
+    const files = await packFiles(name);
     checkpoint(`remove "${name}"`, () => db.savePack(name, files));
     await db.deletePack(name);
     await refreshPacks();
@@ -788,11 +787,12 @@ async function choosePackName(suggested) {
 }
 
 async function storePack(suggestedName, rawFiles) {
-  const { entries, topFolder } = core.normalizeEntries(rawFiles.map((f) => f.path));
+  const { entries } = core.normalizeEntries(rawFiles.map((f) => f.path));
   if (entries.length === 0) return toast(`No sound files in "${suggestedName}".`, true);
   const byOriginal = new Map(rawFiles.map((f) => [f.path.replace(/\\/g, "/").replace(/^\/+/, ""), f.blob]));
   const files = entries.map((e) => ({ path: e.path, blob: byOriginal.get(e.original) }));
-  const pick = await choosePackName(core.packNameFrom(suggestedName, topFolder));
+  // Plain sound packs are named after the zip (or folder) they came from.
+  const pick = await choosePackName(core.packNameFrom(suggestedName, null));
   if (!pick) return;
   const { name, replace } = pick;
   if (!replace) checkpoint(`add "${name}"`, () => db.deletePack(name));
@@ -822,37 +822,46 @@ async function importFiles(sourceName, raw) {
   if (!presets.length && !loose.length) toast(`No sounds in "${sourceName}".`, true);
 }
 
+async function packFiles(name) {
+  const paths = await db.listSoundPaths(name);
+  return Promise.all(paths.map(async (path) => ({ path, blob: await db.getSound(name, path) })));
+}
+
+// Each preset folder becomes its own stash pack and preset, both named after the folder.
 async function storePresets(sourceName, found, blobs) {
   const single = found.length === 1;
-  let packName = single ? found[0].name : core.presetNameFrom(sourceName);
   const names = [];
   for (const p of found) names.push(core.uniqueName(p.name, names));
 
-  const clashes = names.filter((n) => ui.state.presets[n]);
-  const packClash = ui.packs.some((p) => p.name === packName);
+  const packNames = ui.packs.map((p) => p.name);
+  const clashes = names.filter((n) => ui.state.presets[n] || packNames.includes(n));
   let replace = false;
-  if (clashes.length || packClash) {
-    const list = [...new Set([...clashes, ...(packClash ? [packName] : [])])];
-    const shown = list.length > 6 ? `${list.slice(0, 6).join(", ")} and ${list.length - 6} more` : list.join(", ");
+  if (clashes.length) {
+    const shown = clashes.length > 6 ? `${clashes.slice(0, 6).join(", ")} and ${clashes.length - 6} more` : clashes.join(", ");
     const choice = await replaceOrKeep(`Already have: ${shown}`);
     if (choice === "cancel") return;
     replace = choice === "replace";
   }
-  const finalPack = replace ? packName : core.uniqueName(packName, ui.packs.map((p) => p.name));
-  checkpoint(`import ${sourceName}`, replace ? null : () => db.deletePack(finalPack));
-  if (replace) {
-    if (packClash) await db.deletePack(packName);
-  } else {
-    packName = core.uniqueName(packName, ui.packs.map((p) => p.name));
-    names.forEach((n, i) => (names[i] = core.uniqueName(n, [...presetNames(), ...names.slice(0, i)])));
+  if (!replace) {
+    const taken = [...presetNames(), ...packNames];
+    names.forEach((n, i) => (names[i] = core.uniqueName(n, [...taken, ...names.slice(0, i)])));
   }
 
-  const files = [];
-  const pathFor = (presetIdx, full) => (single ? core.baseName(full) : `${names[presetIdx]}/${core.baseName(full)}`);
-  found.forEach((p, i) => {
-    for (const full of p.files) files.push({ path: pathFor(i, full), blob: blobs.get(full) });
+  // Undo removes the new packs and puts back any that were replaced.
+  const replaced = [];
+  if (replace) {
+    for (const n of names) if (packNames.includes(n)) replaced.push({ name: n, files: await packFiles(n) });
+  }
+  const created = names.slice();
+  checkpoint(`import ${sourceName}`, async () => {
+    for (const n of created) await db.deletePack(n);
+    for (const r of replaced) await db.savePack(r.name, r.files);
   });
-  await db.savePack(packName, files);
+
+  for (const [i, p] of found.entries()) {
+    if (replace) await db.deletePack(names[i]);
+    await db.savePack(names[i], p.files.map((full) => ({ path: core.baseName(full), blob: blobs.get(full) })));
+  }
 
   const added = [];
   found.forEach((p, i) => {
@@ -860,7 +869,7 @@ async function storePresets(sourceName, found, blobs) {
     const preset = core.emptyPreset();
     preset.normalize = false;
     for (const [key, file] of Object.entries(p.slots)) {
-      preset.slots[key] = { pack: packName, path: pathFor(i, file) };
+      preset.slots[key] = { pack: names[i], path: core.baseName(file) };
       if (!fieldOf(key)) {
         // A shared preset can use sounds this filter setup doesn't have yet.
         ui.settings.fields.push({ key, label: core.labelFor(key), ext: core.extOf(file) === ".wav" ? ".wav" : ".mp3", weight: 10 });
@@ -875,7 +884,7 @@ async function storePresets(sourceName, found, blobs) {
   }
   saveState();
   requestPersistence();
-  await refreshPacks(packName);
+  await refreshPacks(names[0]);
   selectPreset(names[0]);
   const extra = added.length ? ` Added ${plural(added.length, "field")}.` : "";
   toast((single ? `Imported preset "${names[0]}".` : `Imported ${plural(names.length, "preset")}.`) + extra, false, true);
