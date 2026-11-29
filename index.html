@@ -9,9 +9,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Cinzel:wght@600;700&family=VT323&display=swap">
-  <link rel="stylesheet" href="css/style.css?v=5">
+  <link rel="stylesheet" href="css/style.css?v=6">
   <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js" defer></script>
-  <script type="module" src="js/app.js?v=5"></script>
+  <script type="module" src="js/app.js?v=6"></script>
 </head>
 <body>
   <header class="masthead">
@@ -68,7 +68,7 @@
 
     <section class="loot" aria-labelledby="lootTitle">
       <header class="panelhead">
-        <h2 id="lootTitle">Alerts</h2>
+        <h2 id="lootTitle">Presets</h2>
         <div class="simbar">
           <button class="btn" id="simLoot" title="Play a few random drops">Loot</button>
           <button class="btn" id="simValuable" title="Play a big pile of random drops">Valuable loot</button>
@@ -149,6 +149,6 @@
   </dialog>
 
   <div class="dropveil" id="dropVeil" hidden><div>Drop to add</div></div>
-  <div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toastMsg"></span></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toastMsg"></span><button class="btn quiet" id="toastUndo" hidden>Undo</button></div>
 </body>
 </html>

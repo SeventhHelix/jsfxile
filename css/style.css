@@ -329,16 +329,19 @@ input::placeholder { color: var(--muted); opacity: .8; }
   .slot.t6 .code { color: color-mix(in srgb, var(--t6-text) 75%, transparent); }
 }
 
-/* With a sound picked, every slot becomes a target. */
-body.armed .slot { cursor: pointer; }
-body.armed .slot:hover, .slot.dragover {
-  transform: translateX(3px);
+/* Clicking a filled slot plays it. Assigning only happens through the Assign button or a drag. */
+.slot.filled { cursor: pointer; }
+.slot.dragover {
   border-color: var(--tier);
   box-shadow: inset 3px 0 0 var(--tier), -6px 0 22px -10px var(--tier);
 }
-.slot .target { display: none; color: var(--tier); font-weight: 700; }
-body.armed .slot:hover .target, .slot.dragover .target { display: inline; }
-body.armed .slot:hover .sound > :not(.target), .slot.dragover .sound > :not(.target) { display: none; }
+.slot .acts .btn.assign {
+  width: auto; padding: 0 12px; margin-right: 6px;
+  color: var(--tier); border-color: color-mix(in srgb, var(--tier) 60%, transparent);
+  font-weight: 700;
+}
+.slot .acts .btn.assign:hover { background: color-mix(in srgb, var(--tier) 18%, transparent); }
+.slot.t6.filled .acts .btn.assign { color: var(--t6-text); border-color: var(--t6); }
 
 .slot.dropped { animation: drop 300ms var(--ease); }
 @keyframes drop {

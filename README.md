@@ -9,7 +9,7 @@ No install, no account, no server. Your sound packs are stored in your own brows
 ## How it works
 
 1. **Get sounds.** Search from the app to open [The Sounds Resource](https://sounds.spriters-resource.com/), download a pack's zip, then drop it on the page (or use **Add zip** / **Add folder**). WAV, MP3, OGG, FLAC and M4A are supported.
-2. **Make a preset.** Click a sound to hear it, then assign it to one of the 7 slots with **Assign**, by dragging it onto a slot, or by pressing keys `1` to `7`.
+2. **Make a preset.** Click a sound to hear it, then press **Assign** on a slot, drag it onto a slot, or press its number key. Clicking a slot just plays it. Most actions can be undone with **Ctrl+Z** or the Undo button in the message that appears.
 3. **Send it to the game.**
    - **Save to game folder** (Chrome / Edge): pick your `Documents\My Games\Path of Exile` folder once and jSFXile writes the files straight in.
    - **Download zip** (any browser): extract it into that folder.

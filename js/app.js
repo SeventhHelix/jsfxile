@@ -1,7 +1,7 @@
 import { unzip, zipSync } from "https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js";
-import * as core from "./core.js?v=5";
-import * as db from "./db.js?v=5";
-import * as audio from "./audio.js?v=5";
+import * as core from "./core.js?v=6";
+import * as db from "./db.js?v=6";
+import * as audio from "./audio.js?v=6";
 
 const $ = (id) => document.getElementById(id);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -49,12 +49,45 @@ const slotLabel = (key) => (fieldOf(key) || { label: core.labelFor(key) }).label
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 let toastTimer = null;
-function toast(msg, isError = false) {
+// withUndo shows an Undo button that reverts the most recent checkpoint.
+function toast(msg, isError = false, withUndo = false) {
   $("toastMsg").textContent = msg;
   $("toast").classList.toggle("error", isError);
+  $("toastUndo").hidden = !withUndo;
   $("toast").hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => ($("toast").hidden = true), isError ? 6000 : 3200);
+  toastTimer = setTimeout(() => ($("toast").hidden = true), isError || withUndo ? 6000 : 3200);
+}
+
+// ---------- undo ----------
+// Each checkpoint snapshots presets + settings before a change. `restore` handles
+// anything outside those (sound pack data in IndexedDB).
+
+const undoStack = [];
+
+function checkpoint(label, restore = null) {
+  undoStack.push({ label, state: JSON.stringify(ui.state), settings: JSON.stringify(ui.settings), restore });
+  if (undoStack.length > 50) undoStack.shift();
+}
+
+async function undo() {
+  const step = undoStack.pop();
+  if (!step) return toast("Nothing to undo.");
+  stopPlayback();
+  ui.state = core.parseState(step.state);
+  ui.settings = core.parseSettings(step.settings);
+  ui.trimOpen = null;
+  saveState();
+  saveSettings();
+  try {
+    if (step.restore) await step.restore();
+  } catch (err) {
+    toast(`Couldn't fully undo: ${err.message || err}`, true);
+  }
+  renderPresets();
+  if (!$("settings").hidden) renderSettings();
+  await refreshPacks();
+  toast(`Undone: ${step.label}`);
 }
 
 function saveState() {
@@ -203,11 +236,10 @@ function renderChrome() {
   cue.replaceChildren();
   if (ui.selected) {
     const n = Math.min(9, fields().length);
-    cue.append(el("b", {}, soundTitle(ui.selected)), n ? ` → click a slot or press 1–${n}` : " → click a slot");
+    cue.append(el("b", {}, soundTitle(ui.selected)), n ? ` → Assign on a slot, or press 1–${n}` : " → Assign on a slot");
   } else if (ui.packs.length) {
-    cue.append("Pick a sound, then click a slot.");
+    cue.append("Pick a sound, then Assign it to a slot.");
   }
-  document.body.classList.toggle("armed", !!ui.selected);
 
   const total = ui.packs.reduce((n, p) => n + (p.size || 0), 0);
   $("storage").textContent = ui.packs.length ? `${plural(ui.packs.length, "pack")} · ${core.formatBytes(total)}` : "";
@@ -307,7 +339,9 @@ function wirePresets() {
   $("presetSelect").addEventListener("change", (e) => selectPreset(e.target.value));
   $("presetNew").addEventListener("click", async () => {
     const name = await askPresetName("New preset name:");
-    if (name) createPreset(name);
+    if (!name) return;
+    checkpoint(`new preset "${name}"`);
+    createPreset(name);
   });
   $("presetRename").addEventListener("click", async () => {
     const old = ui.state.current;
@@ -316,6 +350,7 @@ function wirePresets() {
     if (input === null || input.trim() === old) return;
     const res = core.validatePresetName(input, presetNames());
     if (!res.ok) return toast(res.error, true);
+    checkpoint(`rename "${old}"`);
     ui.state.presets[res.name] = ui.state.presets[old];
     delete ui.state.presets[old];
     selectPreset(res.name);
@@ -324,13 +359,17 @@ function wirePresets() {
     const p = currentPreset();
     if (!p) return;
     const name = await askPresetName("Copy name:", core.uniqueName(`${ui.state.current} copy`, presetNames()));
-    if (name) createPreset(name, p);
+    if (!name) return;
+    checkpoint(`duplicate "${ui.state.current}"`);
+    createPreset(name, p);
   });
   $("presetDelete").addEventListener("click", async () => {
     const name = ui.state.current;
     if (!name || !(await confirmBox(`Delete preset "${name}"?`, "Delete", true))) return;
+    checkpoint(`delete "${name}"`);
     delete ui.state.presets[name];
     selectPreset(presetNames()[0] || null);
+    toast(`Deleted "${name}".`, false, true);
   });
   $("presetExport").addEventListener("click", () => exportPresets([ui.state.current]));
   $("presetExportAll").addEventListener("click", () => exportPresets(presetNames()));
@@ -342,6 +381,7 @@ function wirePresets() {
     if (/\.zip$/i.test(file.name)) return importZip(file);
     const { presets, error } = core.parseImportedPresets(await file.text());
     if (error) return toast(error, true);
+    checkpoint(`import ${file.name}`);
     let last = null;
     for (const [name, p] of Object.entries(presets)) {
       last = core.uniqueName(name, presetNames());
@@ -349,7 +389,7 @@ function wirePresets() {
     }
     if (last) selectPreset(last);
     const n = Object.keys(presets).length;
-    toast(n ? `Imported ${plural(n, "preset")}.` : "No presets in that file.");
+    toast(n ? `Imported ${plural(n, "preset")}.` : "No presets in that file.", false, n > 0);
   });
 }
 
@@ -394,9 +434,19 @@ function slotRow({ field, slot, i, ref, missing }, dropped) {
         )
       )
     : el("div", { class: "sound" }, el("span", { class: "silent" }, "Empty"));
-  sound.append(el("span", { class: "target" }, "Use here"));
 
   const acts = el("div", { class: "acts" });
+  if (ui.selected && !(ref && ref.pack === ui.pack && ref.path === ui.selected)) {
+    // Assigning is always a deliberate click on this button, never the row itself.
+    acts.append(
+      el("button", {
+        class: "btn assign",
+        title: `Use ${soundTitle(ui.selected)} for ${field.label}`,
+        "aria-label": `Assign ${soundTitle(ui.selected)} to ${field.label}`,
+        onclick: (e) => { e.stopPropagation(); assignSelected(slot); },
+      }, "Assign")
+    );
+  }
   if (ref && !missing) {
     acts.append(el("button", { class: "btn", "data-play": "", title: "Play", "aria-label": `Play ${slotLabel(slot)}`, onclick: (e) => { e.stopPropagation(); playSlot(slot); } }, "▶"));
     acts.append(
@@ -423,12 +473,12 @@ function slotRow({ field, slot, i, ref, missing }, dropped) {
       class: `slot t${(i % 7) + 1}${ref ? " filled" : ""}${missing ? " missing" : ""}${dropped === slot ? " dropped" : ""}`,
       "data-slot": slot,
       tabindex: "0",
-      title: ui.selected ? `Use ${soundTitle(ui.selected)} for ${slotLabel(slot)}` : ref ? `${ref.pack} / ${ref.path}` : "",
-      onclick: () => ui.selected && assignSelected(slot),
+      title: ref ? `${ref.pack} / ${ref.path}` : "",
+      onclick: () => ref && !missing && playSlot(slot),
       onkeydown: (e) => {
-        if ((e.key === "Enter" || e.key === " ") && e.target === li && ui.selected) {
+        if ((e.key === "Enter" || e.key === " ") && e.target === li && ref && !missing) {
           e.preventDefault();
-          assignSelected(slot);
+          playSlot(slot);
         }
       },
     },
@@ -508,7 +558,12 @@ function trimmer(slot) {
       g.globalAlpha = 1;
     };
 
+    let gesture = true; // the initial sync below isn't a user change
     const update = () => {
+      if (!gesture) {
+        checkpoint(`trim ${slotLabel(slot)}`);
+        gesture = true;
+      }
       let s = Number(startIn.value);
       let e = Number(endIn.value);
       if (e - s < 0.02) {
@@ -522,6 +577,7 @@ function trimmer(slot) {
       draw();
     };
     const commit = () => {
+      gesture = false;
       saveState();
       playSlot(slot, true);
     };
@@ -533,6 +589,7 @@ function trimmer(slot) {
       startIn.value = 0;
       endIn.value = dur;
       update();
+      gesture = false;
       saveState();
     });
     done.addEventListener("click", () => {
@@ -541,6 +598,7 @@ function trimmer(slot) {
       renderSlots();
     });
     update();
+    gesture = false;
     requestAnimationFrame(draw);
   })().catch((err) => toast(`Couldn't load that sound: ${err.message || err}`, true));
 
@@ -548,11 +606,12 @@ function trimmer(slot) {
 }
 
 function assignRef(slot, ref) {
+  checkpoint(`assign ${slotLabel(slot)}`);
   if (ui.trimOpen === slot) ui.trimOpen = null;
   core.assignSlot(ensurePreset(), slot, ref);
   saveState();
   renderSlots(slot);
-  toast(`${slotLabel(slot)}: ${soundTitle(ref.path)}`);
+  toast(`${slotLabel(slot)}: ${soundTitle(ref.path)}`, false, true);
 }
 
 function assignSelected(slot) {
@@ -564,9 +623,11 @@ function clearSlotUi(slot) {
   const preset = currentPreset();
   if (!preset) return;
   if (ui.playing === `slot:${slot}`) stopPlayback();
+  checkpoint(`clear ${slotLabel(slot)}`);
   core.clearSlot(preset, slot);
   saveState();
   renderSlots();
+  toast(`Cleared ${slotLabel(slot)}.`, false, true);
 }
 
 // ---------- stash ----------
@@ -672,6 +733,7 @@ function wireStash() {
     const name = input && input.trim();
     if (!name || name === old) return;
     if (ui.packs.some((p) => p.name === name)) return toast(`A pack named "${name}" already exists.`, true);
+    checkpoint(`rename pack "${old}"`, () => db.renamePack(name, old));
     await db.renamePack(old, name);
     for (const p of Object.values(ui.state.presets)) {
       for (const s of Object.keys(p.slots)) if (p.slots[s].pack === old) p.slots[s] = { ...p.slots[s], pack: name };
@@ -687,9 +749,13 @@ function wireStash() {
     const note = used ? `\n\nUsed by ${plural(used, "preset")}.` : "";
     if (!(await confirmBox(`Remove "${name}"?${note}`, "Remove", true))) return;
     stopPlayback();
+    // Keep the pack's files in memory so Undo can put them back.
+    const paths = await db.listSoundPaths(name);
+    const files = await Promise.all(paths.map(async (path) => ({ path, blob: await db.getSound(name, path) })));
+    checkpoint(`remove "${name}"`, () => db.savePack(name, files));
     await db.deletePack(name);
     await refreshPacks();
-    toast(`Removed "${name}".`);
+    toast(`Removed "${name}".`, false, true);
   });
 
   $("zipInput").addEventListener("change", async (e) => {
@@ -729,11 +795,12 @@ async function storePack(suggestedName, rawFiles) {
   const pick = await choosePackName(core.packNameFrom(suggestedName, topFolder));
   if (!pick) return;
   const { name, replace } = pick;
+  if (!replace) checkpoint(`add "${name}"`, () => db.deletePack(name));
   if (replace) await db.deletePack(name);
   await db.savePack(name, files);
   requestPersistence();
   await refreshPacks(name);
-  toast(`Added "${name}" (${plural(files.length, "sound")}).`);
+  toast(`Added "${name}" (${plural(files.length, "sound")}).`, false, !replace);
 }
 
 // Any import (zip, folder, dropped files) lands here. Preset folders (.jsfxile.json or
@@ -771,6 +838,8 @@ async function storePresets(sourceName, found, blobs) {
     if (choice === "cancel") return;
     replace = choice === "replace";
   }
+  const finalPack = replace ? packName : core.uniqueName(packName, ui.packs.map((p) => p.name));
+  checkpoint(`import ${sourceName}`, replace ? null : () => db.deletePack(finalPack));
   if (replace) {
     if (packClash) await db.deletePack(packName);
   } else {
@@ -809,7 +878,7 @@ async function storePresets(sourceName, found, blobs) {
   await refreshPacks(packName);
   selectPreset(names[0]);
   const extra = added.length ? ` Added ${plural(added.length, "field")}.` : "";
-  toast((single ? `Imported preset "${names[0]}".` : `Imported ${plural(names.length, "preset")}.`) + extra);
+  toast((single ? `Imported preset "${names[0]}".` : `Imported ${plural(names.length, "preset")}.`) + extra, false, true);
 }
 
 async function requestPersistence() {
@@ -1073,16 +1142,25 @@ function wireSend() {
   $("normalize").addEventListener("change", (e) => {
     const p = currentPreset();
     if (!p) return;
+    checkpoint("loudness");
     p.normalize = e.target.checked;
     saveState();
   });
+  let volGesture = false;
   $("volume").addEventListener("input", (e) => {
     const p = currentPreset();
     if (!p) return;
+    if (!volGesture) {
+      checkpoint("volume");
+      volGesture = true;
+    }
     p.volume = Number(e.target.value) / 100;
     $("volumeOut").textContent = `${e.target.value}%`;
   });
-  $("volume").addEventListener("change", saveState);
+  $("volume").addEventListener("change", () => {
+    volGesture = false;
+    saveState();
+  });
   $("copyPath").addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(GAME_PATH);
@@ -1122,6 +1200,7 @@ function fieldsChanged() {
 function editField(key, change) {
   const f = fieldOf(key);
   if (!f) return;
+  checkpoint(`edit ${f.label}`);
   if (change.label !== undefined) f.label = change.label.trim() || core.labelFor(key);
   if (change.weight !== undefined) f.weight = Math.max(0, Math.min(1000, Math.round(Number(change.weight)) || 0));
   if (change.file !== undefined) {
@@ -1147,9 +1226,12 @@ function editField(key, change) {
 }
 
 function removeField(key) {
+  checkpoint(`remove ${slotLabel(key)}`);
+  const label = slotLabel(key);
   ui.settings.fields = fields().filter((f) => f.key !== key);
   if (ui.trimOpen === key) ui.trimOpen = null;
   fieldsChanged();
+  toast(`Removed field ${label}.`, false, true);
 }
 
 function wireSettings() {
@@ -1164,12 +1246,14 @@ function wireSettings() {
     const keys = fields().map((f) => f.key);
     let n = fields().length + 1;
     while (keys.includes(`sound${n}`)) n += 1;
+    checkpoint("add field");
     ui.settings.fields.push({ key: `sound${n}`, label: `Sound ${n}`, ext: ".mp3", weight: 10 });
     fieldsChanged();
     $("fieldRows").lastElementChild?.querySelector("input")?.select();
   });
   $("fieldReset").addEventListener("click", async () => {
     if (!(await confirmBox("Reset fields to the default 7? Assigned sounds are kept.", "Reset"))) return;
+    checkpoint("reset fields");
     ui.settings.fields = core.defaultSettings().fields;
     fieldsChanged();
   });
@@ -1181,13 +1265,15 @@ function wireSettings() {
     const next = core.fieldsFromFilter(await file.text(), fields());
     if (!next.length) return toast(`No CustomAlertSound lines in ${file.name}.`, true);
     if (!(await confirmBox(`Use the ${plural(next.length, "sound")} from ${file.name} as your fields? Assigned sounds are kept.`, "Use them"))) return;
+    checkpoint(`load ${file.name}`);
     ui.settings.fields = next;
     fieldsChanged();
-    toast(`${plural(next.length, "field")} from ${file.name}.`);
+    toast(`${plural(next.length, "field")} from ${file.name}.`, false, true);
   });
   for (const input of $$("[data-sim]")) {
     input.addEventListener("change", () => {
       const [group, end] = input.dataset.sim.split(".");
+      checkpoint("simulation settings");
       const sim = JSON.parse(JSON.stringify(ui.settings.sim));
       sim[group][end] = Number(input.value);
       ui.settings = core.parseSettings({ ...ui.settings, sim });
@@ -1258,6 +1344,11 @@ async function simulate(kind) {
 function wireGlobal() {
   document.addEventListener("keydown", (e) => {
     const typing = e.target.closest("input, select, textarea");
+    if (!typing && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !$("dlg").open) {
+      e.preventDefault();
+      undo();
+      return;
+    }
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (/^[1-9]$/.test(e.key) && ui.selected && fields()[Number(e.key) - 1]) {
       e.preventDefault();
@@ -1283,6 +1374,10 @@ async function boot() {
   wireSend();
   wireSettings();
   wireGlobal();
+  $("toastUndo").addEventListener("click", () => {
+    $("toast").hidden = true;
+    undo();
+  });
   $("simLoot").addEventListener("click", () => simulate("loot"));
   $("simValuable").addEventListener("click", () => simulate("valuable"));
   renderPresets();
