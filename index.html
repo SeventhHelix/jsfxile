@@ -9,9 +9,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Cinzel:wght@600;700&family=VT323&display=swap">
-  <link rel="stylesheet" href="css/style.css?v=9">
+  <link rel="stylesheet" href="css/style.css?v=11">
   <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js" defer></script>
-  <script type="module" src="js/app.js?v=9"></script>
+  <script type="module" src="js/app.js?v=11"></script>
 </head>
 <body>
   <header class="masthead">
@@ -47,12 +47,12 @@
       </div>
 
       <div class="stashfull" id="stashFull" hidden>
-        <select id="packSelect" class="wide" aria-label="Sound pack"></select>
-        <div class="actions">
-          <button class="btn quiet" data-act="addZip">Add zip</button>
-          <button class="btn quiet" data-act="addFolder">Add folder</button>
-          <button class="btn quiet" id="packRename">Rename</button>
-          <button class="btn quiet danger" id="packDelete">Remove</button>
+        <div class="selectrow">
+          <select id="packSelect" aria-label="Sound pack"></select>
+          <button class="btn icon" data-act="addZip" data-icon="zip" title="Add zip" aria-label="Add zip"></button>
+          <button class="btn icon" data-act="addFolder" data-icon="folderPlus" title="Add folder" aria-label="Add folder"></button>
+          <button class="btn icon" id="packRename" data-icon="pencil" title="Rename pack" aria-label="Rename pack"></button>
+          <button class="btn icon danger" id="packDelete" data-icon="trash" title="Remove pack" aria-label="Remove pack"></button>
         </div>
         <input type="search" id="soundFilter" class="filter" placeholder="Filter" aria-label="Filter sounds">
         <ul class="sounds" id="soundList" tabindex="0" aria-label="Sounds in this pack"></ul>
@@ -73,7 +73,7 @@
           <span class="simlabel" aria-hidden="true">dopamine</span>
           <button class="btn" id="simLoot" title="Play a few random drops">Loot</button>
           <button class="btn" id="simValuable" title="Play a big pile of random drops">Valuable loot</button>
-          <button class="btn quiet cog" id="settingsToggle" title="Fields and simulation settings" aria-label="Settings" aria-expanded="false">⚙</button>
+          <button class="btn icon cog" id="settingsToggle" data-icon="gear" title="Fields and simulation settings" aria-label="Settings" aria-expanded="false"></button>
         </div>
       </header>
 
@@ -83,9 +83,9 @@
           <div class="fieldhead"><span>Name</span><span>File</span><span title="Simulation weight">Weight</span><span></span></div>
           <ol class="fieldrows" id="fieldRows"></ol>
           <div class="actions">
-            <button class="btn quiet" id="fieldAdd">Add field</button>
-            <button class="btn quiet" id="fieldFilter" title="Use the sounds your .filter file plays">Load .filter</button>
-            <button class="btn quiet" id="fieldReset">Reset to default</button>
+            <button class="btn icon" id="fieldAdd" data-icon="plus" title="Add field" aria-label="Add field"></button>
+            <button class="btn icon" id="fieldFilter" data-icon="filter" title="Load .filter (use the sounds your filter plays)" aria-label="Load .filter (use the sounds your filter plays)"></button>
+            <button class="btn icon" id="fieldReset" data-icon="reset" title="Reset to the default 7" aria-label="Reset to the default 7"></button>
             <input type="file" id="filterInput" accept=".filter,.txt" hidden>
           </div>
         </div>
@@ -97,15 +97,16 @@
         </div>
       </section>
       <div class="presetbar">
-        <select id="presetSelect" class="wide" aria-label="Preset"></select>
-        <div class="actions">
-          <button class="btn quiet" id="presetNew">New</button>
-          <button class="btn quiet" id="presetRename">Rename</button>
-          <button class="btn quiet" id="presetDuplicate">Duplicate</button>
-          <button class="btn quiet danger" id="presetDelete">Delete</button>
-          <button class="btn quiet" id="presetImport">Import</button>
-          <button class="btn quiet" id="presetExport">Export</button>
-          <button class="btn quiet" id="presetExportAll">Export all</button>
+        <div class="selectrow">
+          <select id="presetSelect" aria-label="Preset"></select>
+          <button class="btn icon" id="presetNew" data-icon="plus" title="New preset" aria-label="New preset"></button>
+          <button class="btn icon" id="presetRename" data-icon="pencil" title="Rename preset" aria-label="Rename preset"></button>
+          <button class="btn icon" id="presetDuplicate" data-icon="copy" title="Duplicate preset" aria-label="Duplicate preset"></button>
+          <button class="btn icon danger" id="presetDelete" data-icon="trash" title="Delete preset" aria-label="Delete preset"></button>
+          <span class="gap"></span>
+          <button class="btn icon" id="presetImport" data-icon="upload" title="Import presets (.zip or folder of presets)" aria-label="Import presets (.zip or folder of presets)"></button>
+          <button class="btn icon" id="presetExport" data-icon="download" title="Export this preset (.zip)" aria-label="Export this preset (.zip)"></button>
+          <button class="btn icon" id="presetExportAll" data-icon="package" title="Export all presets (.zip)" aria-label="Export all presets (.zip)"></button>
         </div>
         <input type="file" id="presetImportInput" accept=".zip,.json,application/zip,application/json" hidden>
       </div>
@@ -132,7 +133,7 @@
         <p class="sendnote" id="sendNote"></p>
         <div class="pathchip">
           <code id="gamePath">Documents\My Games\Path of Exile</code>
-          <button class="btn quiet" id="copyPath" title="Copy folder path">Copy</button>
+          <button class="btn icon" id="copyPath" data-icon="copy" title="Copy folder path" aria-label="Copy folder path"></button>
         </div>
         <ul class="log" id="log" aria-live="polite"></ul>
       </section>

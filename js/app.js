@@ -1,7 +1,8 @@
 import { unzip, zipSync } from "https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js";
-import * as core from "./core.js?v=9";
-import * as db from "./db.js?v=9";
-import * as audio from "./audio.js?v=9";
+import * as core from "./core.js?v=11";
+import * as db from "./db.js?v=11";
+import * as audio from "./audio.js?v=11";
+import { icon, hydrateIcons } from "./icons.js?v=11";
 
 const $ = (id) => document.getElementById(id);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -153,7 +154,7 @@ function markPlaying() {
     li.classList.toggle("playing", on);
     const btn = li.querySelector("[data-play]");
     if (btn) {
-      btn.textContent = on ? "■" : "▶";
+      btn.replaceChildren(icon(on ? "stop" : "play"));
       btn.title = on ? "Stop" : "Play";
     }
   }
@@ -452,10 +453,11 @@ function slotRow({ field, slot, i, ref, missing }, dropped) {
     );
   }
   if (ref && !missing) {
-    acts.append(el("button", { class: "btn", "data-play": "", title: "Play", "aria-label": `Play ${slotLabel(slot)}`, onclick: (e) => { e.stopPropagation(); playSlot(slot); } }, "▶"));
+    acts.append(el("button", { class: "btn", "data-play": "", "data-tone": "play", title: "Play", "aria-label": `Play ${slotLabel(slot)}`, onclick: (e) => { e.stopPropagation(); playSlot(slot); } }, icon("play")));
     acts.append(
       el("button", {
         class: `btn${ui.trimOpen === slot ? " on" : ""}`,
+        "data-tone": "edit",
         title: "Edit: trim, filters, gain",
         "aria-label": `Edit ${slotLabel(slot)}`,
         "aria-expanded": ui.trimOpen === slot ? "true" : "false",
@@ -464,11 +466,11 @@ function slotRow({ field, slot, i, ref, missing }, dropped) {
           ui.trimOpen = ui.trimOpen === slot ? null : slot;
           renderSlots();
         },
-      }, "✂")
+      }, icon("scissors"))
     );
   }
   if (ref) {
-    acts.append(el("button", { class: "btn", title: "Clear", "aria-label": `Clear ${slotLabel(slot)}`, onclick: (e) => { e.stopPropagation(); clearSlotUi(slot); } }, "✕"));
+    acts.append(el("button", { class: "btn", "data-tone": "danger", title: "Clear", "aria-label": `Clear ${slotLabel(slot)}`, onclick: (e) => { e.stopPropagation(); clearSlotUi(slot); } }, icon("x")));
   }
 
   const li = el(
@@ -533,7 +535,7 @@ function trimmer(slot) {
   const startIn = el("input", { type: "range", min: "0", step: "0.01", "aria-label": "Trim start (seconds)" });
   const endIn = el("input", { type: "range", min: "0", step: "0.01", "aria-label": "Trim end (seconds)" });
   const readout = el("span", { class: "readout" });
-  const reset = el("button", { class: "btn quiet" }, "Reset all");
+  const reset = el("button", { class: "btn icon", "data-tone": "edit", title: "Reset trim, filters and gain", "aria-label": "Reset all edits" }, icon("reset"));
   const done = el("button", { class: "btn quiet" }, "Done");
 
   const knob = (label, attrs) => {
@@ -1239,7 +1241,7 @@ function renderSettings() {
       el("input", { type: "text", value: f.label, "aria-label": "Field name", onchange: (e) => editField(f.key, { label: e.target.value }) }),
       el("input", { type: "text", value: core.fieldFile(f), class: "mono", "aria-label": "File name", onchange: (e) => editField(f.key, { file: e.target.value }) }),
       el("input", { type: "number", min: "0", max: "1000", value: String(f.weight), "aria-label": "Simulation weight", onchange: (e) => editField(f.key, { weight: e.target.value }) }),
-      el("button", { class: "btn quiet danger", title: "Remove field", "aria-label": `Remove ${f.label}`, onclick: () => removeField(f.key) }, "✕")
+      el("button", { class: "btn icon danger", "data-tone": "danger", title: "Remove field", "aria-label": `Remove ${f.label}`, onclick: () => removeField(f.key) }, icon("x"))
     )
   );
   $("fieldRows").replaceChildren(...rows);
@@ -1429,6 +1431,7 @@ async function boot() {
   wirePresets();
   wireStash();
   wireDrop();
+  hydrateIcons();
   wireSend();
   wireSettings();
   wireGlobal();

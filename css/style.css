@@ -14,6 +14,9 @@
   --on-brass: #1a1208;
   --led: #7fe0a0;
   --rust: #d6604a;
+  --tone-add: #8cc79a;
+  --tone-copy: #a9bccd;
+  --tone-io: #8fb6de;
 
   --t1: #d6d2c4;
   --t2: #c9b183;
@@ -47,6 +50,9 @@
     --on-brass: #fffaf0;
     --led: #2e8a55;
     --rust: #b0402e;
+    --tone-add: #2f7d45;
+    --tone-copy: #4a6278;
+    --tone-io: #2e6aa3;
     --t1: #5d594e;
     --t2: #7a6232;
     --t3: #9a4f14;
@@ -166,6 +172,38 @@ input::placeholder { color: var(--muted); opacity: .8; }
 /* ---------- select + action rows ---------- */
 
 .wide { width: 100%; font-weight: 500; }
+
+/* Icon buttons: quiet until hovered, label lives in title/aria-label. */
+.ico { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.ico.filled { fill: currentColor; stroke: none; }
+.btn.icon {
+  width: 36px; height: 36px; padding: 0; flex: none;
+  display: inline-grid; place-items: center;
+  border-color: transparent; color: var(--muted);
+}
+.btn.icon:hover:not(:disabled) { border-color: var(--line-hi); color: var(--brass-hi); }
+
+/* Faint per-action hover tones: a tinted icon, a whisper of fill, a soft edge. */
+[data-tone] { --tone: var(--brass-hi); }
+[data-tone="add"] { --tone: var(--tone-add); }
+[data-tone="edit"] { --tone: var(--brass-hi); }
+[data-tone="copy"] { --tone: var(--tone-copy); }
+[data-tone="danger"] { --tone: var(--rust); }
+[data-tone="io"] { --tone: var(--tone-io); }
+[data-tone="play"] { --tone: var(--led); }
+.btn[data-tone] { transition: color 140ms, background-color 140ms, border-color 140ms; }
+.btn[data-tone]:hover:not(:disabled),
+.slot .acts .btn[data-tone]:hover:not(:disabled) {
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 10%, transparent);
+  border-color: color-mix(in srgb, var(--tone) 30%, transparent);
+}
+.selectrow { display: flex; align-items: center; gap: 2px; margin-bottom: 12px; flex-wrap: wrap; }
+.selectrow select { flex: 1 1 180px; font-weight: 500; margin-right: 6px; }
+.selectrow .gap { width: 1px; height: 20px; background: var(--line); margin: 0 6px; }
+.slot .acts .btn .ico { width: 16px; height: 16px; }
+.pathchip .btn.icon { width: 30px; height: 30px; }
+.pathchip .ico { width: 16px; height: 16px; }
 .actions { display: flex; flex-wrap: wrap; gap: 2px 4px; margin: 6px 0 12px -8px; }
 .btn.quiet.danger:hover:not(:disabled) { color: var(--rust); }
 
