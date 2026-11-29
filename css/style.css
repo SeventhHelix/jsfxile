@@ -94,7 +94,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; letter-sp
   position: absolute; inset: 5px;
   transform: rotate(45deg);
   background: linear-gradient(135deg, var(--brass-hi), var(--brass-lo));
-  box-shadow: 0 0 0 1px var(--brass-lo), 0 0 18px -4px var(--brass);
+  box-shadow: 0 0 0 1px var(--brass-lo);
 }
 .emblem::after {
   content: "";
@@ -120,14 +120,6 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; letter-sp
   margin-bottom: 28px;
   border-bottom: 1px solid var(--line);
   position: relative;
-}
-.masthead::after {
-  content: "";
-  position: absolute; left: 50%; bottom: -5px;
-  width: 9px; height: 9px;
-  transform: translateX(-50%) rotate(45deg);
-  background: var(--bg);
-  border: 1px solid var(--line-hi);
 }
 .wordmark { display: flex; align-items: center; gap: 14px; }
 h1 { font-size: 30px; font-weight: 700; color: var(--brass-hi); line-height: 1.1; }
@@ -458,7 +450,6 @@ body.armed .slot:hover .sound > :not(.target), .slot.dragover .sound > :not(.tar
   pointer-events: none;
 }
 .dropveil > div {
-  display: grid; justify-items: center; gap: 14px;
   font-family: var(--display); font-size: 22px; color: var(--brass-hi);
   padding: 44px 56px; border: 1px dashed var(--brass); background: var(--panel);
 }

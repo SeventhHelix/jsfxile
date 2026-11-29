@@ -19,6 +19,8 @@ These came from a three-angle review of the first version's UI: what made it loo
 13. **Developer identifiers as headline text.** Monospace internal names (`1maybevaluable`) shown more prominently than the human name. Lead with the human label and show the ID as metadata.
 14. **Toolbar with a vertical divider.** Group by task, and put rarely used actions in a menu.
 15. **Flat with no material.** No depth, light or texture at all. Pick one restrained material treatment for the genre.
+16. **Fluffy, try-hard copy.** Flavor lines, jokes, themed puns ("Go map.", "We'll sort the loot.") and sentences that explain what the UI already shows. Keep copy short and plain. Let the visuals carry the vibe.
+17. **Ornament for its own sake.** Glows, flourishes and decorations that don't help the user read or act. Keep one material treatment and stop there.
 
 ## What to aim for
 
@@ -41,6 +43,6 @@ These came from a three-angle review of the first version's UI: what made it loo
 - Short, physical motion (120 to 280ms) for a few moments only, with `prefers-reduced-motion` respected.
 
 ### Built for me
-- The vocabulary of a PoE player who loves retro game audio: stash, loot, drops, tiers, mapping.
+- Domain words where they're the natural label (Stash, Alerts, tier names). No themed jokes.
 - Palette of warm stone, parchment and bronze. Evoke the genre, never copy its art.
-- Personality in empty states and toasts. Labels stay plain.
+- Copy is terse everywhere, including empty states and toasts. The look carries the personality.

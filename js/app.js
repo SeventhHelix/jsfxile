@@ -157,7 +157,7 @@ async function playRef(ref, id) {
   if (ui.playing === id) return stopPlayback();
   try {
     const blob = await db.getSound(ref.pack, ref.path);
-    if (!blob) return toast("That sound went missing. Reassign it.", true);
+    if (!blob) return toast("Sound is missing. Reassign it.", true);
     ui.playing = id;
     markPlaying();
     await audio.play(blob, () => {
@@ -192,9 +192,8 @@ function renderChrome() {
   if (ui.selected) {
     cue.append("Click a slot or press ", el("b", {}, "1–7"), " to use ", el("b", {}, soundTitle(ui.selected)), ".");
   } else if (ui.packs.length) {
-    cue.append("Click a sound in your stash to hear it, then click the slot it should play for.");
+    cue.append("Pick a sound, then click a slot.");
   } else {
-    cue.append("Each slot is a loot tier your filter announces. Stock your stash to fill them.");
   }
   document.body.classList.toggle("armed", !!ui.selected);
 
@@ -269,7 +268,7 @@ function wirePresets() {
   });
   $("presetDelete").addEventListener("click", () => {
     const name = ui.state.current;
-    if (!name || !confirm(`Delete preset "${name}"? Your stash is not affected.`)) return;
+    if (!name || !confirm(`Delete preset "${name}"?`)) return;
     delete ui.state.presets[name];
     selectPreset(presetNames()[0] || null);
   });
@@ -290,7 +289,7 @@ function wirePresets() {
     }
     if (last) selectPreset(last);
     const n = Object.keys(presets).length;
-    toast(n ? `Imported ${plural(n, "preset")}. Add the same sound packs to hear them.` : "No presets in that file.");
+    toast(n ? `Imported ${plural(n, "preset")}.` : "No presets in that file.");
   });
 }
 
@@ -330,8 +329,8 @@ function slotRow({ slot, i, ref, missing }, dropped) {
           el("span", { class: "from" }, ref.pack, trim ? el("span", { class: "trimmed" }, ` · trimmed ${fmtTrim(trim)}`) : null)
         )
       )
-    : el("div", { class: "sound" }, el("span", { class: "silent" }, "Silent drop"));
-  sound.append(el("span", { class: "target" }, `Use ${ui.selected ? soundTitle(ui.selected) : ""} here`));
+    : el("div", { class: "sound" }, el("span", { class: "silent" }, "Empty"));
+  sound.append(el("span", { class: "target" }, "Use here"));
 
   const acts = el("div", { class: "acts" });
   if (ref && !missing) {
@@ -489,11 +488,11 @@ function assignRef(slot, ref) {
   core.assignSlot(ensurePreset(), slot, ref);
   saveState();
   renderSlots(slot);
-  toast(`${slotLabel(slot)} now plays ${soundTitle(ref.path)}.`);
+  toast(`${slotLabel(slot)}: ${soundTitle(ref.path)}`);
 }
 
 function assignSelected(slot) {
-  if (!ui.selected || !ui.pack) return toast("Pick a sound from your stash first.");
+  if (!ui.selected || !ui.pack) return toast("Pick a sound first.");
   assignRef(slot, { pack: ui.pack, path: ui.selected });
 }
 
@@ -623,8 +622,8 @@ function wireStash() {
     const name = ui.pack;
     if (!name) return;
     const used = Object.values(ui.state.presets).filter((p) => SLOTS.some((s) => p.slots[s] && p.slots[s].pack === name)).length;
-    const note = used ? `\n\n${plural(used, "preset")} use sounds from it. Those slots will show as missing until you add the pack again.` : "";
-    if (!confirm(`Remove "${name}" from your stash?${note}`)) return;
+    const note = used ? `\n\nUsed by ${plural(used, "preset")}.` : "";
+    if (!confirm(`Remove "${name}"?${note}`)) return;
     stopPlayback();
     await db.deletePack(name);
     await refreshPacks();
@@ -670,7 +669,7 @@ async function storePack(suggestedName, rawFiles) {
   await db.savePack(name, files);
   requestPersistence();
   await refreshPacks(name);
-  toast(`Stashed "${name}": ${plural(files.length, "sound")}.`);
+  toast(`Added "${name}" (${plural(files.length, "sound")}).`);
 }
 
 async function requestPersistence() {
@@ -792,10 +791,10 @@ function renderSend() {
   $("mix").hidden = filled === 0;
 
   let note;
-  if (filled === 0) note = "Fill at least one slot first.";
-  else if (fsSupported && ui.folder) note = `Saves ${plural(filled, "sound")} into “${ui.folder.name}” and clears the files for empty slots.`;
-  else if (fsSupported) note = "The first save asks you to pick your game folder. After that it's one click.";
-  else note = "Extract the zip into your game folder. (Chrome and Edge can save there directly.)";
+  if (filled === 0) note = "Assign a sound to export.";
+  else if (fsSupported && ui.folder) note = `Saves to “${ui.folder.name}”.`;
+  else if (fsSupported) note = "You'll pick your game folder on the first save.";
+  else note = "Extract the zip into your game folder.";
   $("sendNote").textContent = note;
 }
 
@@ -842,7 +841,7 @@ async function saveToFolder() {
         if (action.kind === "delete") {
           try {
             await dir.removeEntry(action.dest);
-            lines.push([true, `${name}: old sound cleared`]);
+            lines.push([true, `${name}: removed`]);
           } catch (err) {
             if (err.name !== "NotFoundError") throw err;
           }
@@ -860,14 +859,14 @@ async function saveToFolder() {
     }
     logLines(lines);
     const failed = lines.filter(([ok]) => !ok).length;
-    toast(failed ? `${written} saved, ${failed} failed. See the list below.` : `${plural(written, "sound")} written. Go map.`, failed > 0);
+    toast(failed ? `${written} saved, ${failed} failed.` : `Saved ${plural(written, "sound")}.`, failed > 0);
   });
 }
 
 async function downloadZip() {
   const preset = currentPreset();
   if (!preset) return;
-  await withBusy("Packing your zip…", async () => {
+  await withBusy("Building zip…", async () => {
     const files = {};
     const lines = [];
     for (const action of core.planSave(preset)) {
@@ -882,7 +881,7 @@ async function downloadZip() {
     if (Object.keys(files).length === 0) return toast("No sounds could be exported.", true);
     const safe = ui.state.current.replace(/[^\w.-]+/g, "_");
     downloadBlob(new Blob([zipSync(files)], { type: "application/zip" }), `jsfxile-${safe}.zip`);
-    toast(`Downloaded jsfxile-${safe}.zip. Extract it into your game folder.`);
+    toast(`Downloaded jsfxile-${safe}.zip.`);
   });
 }
 
@@ -906,9 +905,9 @@ function wireSend() {
   $("copyPath").addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(GAME_PATH);
-      toast("Folder path copied.");
+      toast("Copied.");
     } catch {
-      toast("Couldn't copy. Select the path and copy it by hand.", true);
+      toast("Couldn't copy.", true);
     }
   });
 }

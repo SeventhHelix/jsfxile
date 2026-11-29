@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>jSFXile</title>
-  <meta name="description" content="Pick loot alert sounds for Path of Exile from retro game sound packs, right in your browser. Your sounds never leave your computer.">
+  <meta name="description" content="Pick loot alert sounds for Path of Exile in your browser.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='5' y='5' width='22' height='22' transform='rotate(45 16 16)' fill='%23c8a25a'/%3E%3Cpath d='M10 13.5h3l4-3.5v12l-4-3.5h-3z' fill='%231a1208'/%3E%3Cpath d='M19.5 13c1.3 1.6 1.3 4.4 0 6' stroke='%231a1208' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,29 +23,29 @@
       </div>
     </div>
     <ol class="steps" id="steps" aria-label="Progress">
-      <li data-step="1"><span class="num">1</span>Stock your stash</li>
-      <li data-step="2"><span class="num">2</span>Pick alert sounds</li>
-      <li data-step="3"><span class="num">3</span>Send to the game</li>
+      <li data-step="1"><span class="num">1</span>Add sounds</li>
+      <li data-step="2"><span class="num">2</span>Assign</li>
+      <li data-step="3"><span class="num">3</span>Export</li>
     </ol>
   </header>
 
   <main class="layout">
     <section class="stash" aria-labelledby="stashTitle">
       <header class="panelhead">
-        <h2 id="stashTitle">Your stash</h2>
+        <h2 id="stashTitle">Stash</h2>
         <span class="readout" id="storage" title="Space your sound packs use in this browser"></span>
       </header>
 
       <div class="onboard" id="stashEmpty">
         <span class="emblem big" aria-hidden="true"></span>
-        <h3>Your stash is empty</h3>
-        <p>Bring a zip of retro game sound effects. SNES chimes, PS1 menu blips, whatever sounds good dropping a Divine.</p>
+        <h3>No sounds yet</h3>
+        <p>Search for a sound pack, download its zip, and drop it here.</p>
         <form class="find" id="findFormEmpty">
           <input type="search" placeholder="Search a game, e.g. Metal Gear Solid" aria-label="Search The Sounds Resource for a game">
-          <button type="submit" class="btn primary">Find sound packs</button>
+          <button type="submit" class="btn primary">Search</button>
         </form>
-        <p class="fine">Opens The Sounds Resource in a new tab. Download a pack there, then drop the zip anywhere on this page.</p>
-        <div class="or"><span>or add one you already have</span></div>
+        <p class="fine">Opens The Sounds Resource in a new tab.</p>
+        <div class="or"><span>or</span></div>
         <div class="btnrow center">
           <button class="btn" data-act="addZip">Add a zip</button>
           <button class="btn" data-act="addFolder">Add a folder</button>
@@ -80,7 +80,7 @@
 
     <section class="loot" aria-labelledby="lootTitle">
       <header class="panelhead">
-        <h2 id="lootTitle">Loot alerts</h2>
+        <h2 id="lootTitle">Alerts</h2>
         <div class="presetpick">
           <select id="presetSelect" aria-label="Preset"></select>
           <details class="menu" id="presetMenu">
@@ -103,9 +103,9 @@
       <ol class="slots" id="slotList"></ol>
 
       <section class="send" aria-labelledby="sendTitle">
-        <h3 id="sendTitle">Send to the game</h3>
+        <h3 id="sendTitle">Export</h3>
         <div class="mix" id="mix">
-          <label class="check" title="Raise quiet sounds and lower loud ones so every alert lands at the same loudness">
+          <label class="check" title="Match the loudness of all sounds">
             <input type="checkbox" id="normalize" checked> Even out loudness
           </label>
           <label class="vol">
@@ -128,9 +128,9 @@
     </section>
   </main>
 
-  <p class="foot">Your stash never leaves this browser. Nothing is uploaded. Use sounds you have the right to use.</p>
+  <p class="foot">Sounds stay in this browser. Nothing is uploaded.</p>
 
-  <div class="dropveil" id="dropVeil" hidden><div><span class="emblem big" aria-hidden="true"></span>Drop it. We'll sort the loot.</div></div>
+  <div class="dropveil" id="dropVeil" hidden><div>Drop to add</div></div>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toastMsg"></span><button id="toastAction" class="btn quiet" hidden></button></div>
 </body>
 </html>
